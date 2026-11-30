@@ -1,0 +1,33 @@
+.page {
+  min-height: 100vh;
+  padding: 2rem;
+  color: #f1f5f9;
+  background: #020617;
+}
+
+.card {
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 2rem;
+  background: #0f172a;
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 30px rgb(0 0 0 / 25%);
+}
+
+.eyebrow {
+  color: #38bdf8;
+  font-size: 0.875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin-top: 0.75rem;
+  font-size: 1.875rem;
+  font-weight: 600;
+}
+
+.status {
+  margin-top: 1rem;
+  color: #cbd5e1;
+}

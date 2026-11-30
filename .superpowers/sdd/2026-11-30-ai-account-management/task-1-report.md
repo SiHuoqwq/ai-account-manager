@@ -64,3 +64,20 @@ Required green command: same command. Result: blocked by the same missing Python
 ## Concerns
 
 Python/pytest and Docker Compose could not be run in this environment. The successful frontend production build and static review provide local verification, but API test execution and Compose schema validation must be rerun on a machine with Python dependencies and Docker installed.
+
+## Review fixes
+
+Applied the three Task 1 review fixes:
+
+- Replaced undeclared Tailwind utility classes with a CSS Module and added the Vite CSS module type declaration.
+- Pinned all frontend runtime, build, and React type dependencies to the versions resolved in `package-lock.json`; refreshed the lockfile with `npm install`.
+- Added an explicit `response.ok` check before parsing the health response, so non-2xx responses display `unavailable`.
+
+## Review fix verification
+
+- `npm run build` in `apps/web`: passed; TypeScript compilation and Vite production build completed successfully.
+- Focused Node contract check for pinned dependencies, CSS Module usage, and `response.ok`: passed with `focused review checks passed`.
+- `npm install` in `apps/web`: passed; lockfile was up to date, 30 packages audited, 0 vulnerabilities.
+- `git diff --check`: passed with no whitespace errors.
+
+The original environment limitations remain: Python/pytest and Docker Compose are unavailable, so the API test and Compose validation remain pending on an environment with those tools.
