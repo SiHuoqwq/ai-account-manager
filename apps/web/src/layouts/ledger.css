@@ -1,0 +1,541 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  font:
+    15px/1.55 "Instrument Sans",
+    "Microsoft YaHei UI",
+    "PingFang SC",
+    sans-serif;
+  color: #203435;
+  background: #f2f5f3;
+  --ink: #163a39;
+  --muted: #5a6e6d;
+  --line: #dae3df;
+  --deep: #10282b;
+  --mint: #9de2ce;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+:focus-visible {
+  outline: 3px solid #418cbb;
+  outline-offset: 3px;
+}
+.ledger-shell {
+  display: grid;
+  grid-template-columns: 218px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.ledger-shell > aside {
+  background: var(--deep);
+  color: white;
+  display: flex;
+  flex-direction: column;
+  padding: 26px 16px 18px;
+  position: sticky;
+  top: 0;
+  height: 100dvh;
+  overflow: auto;
+}
+.ledger-brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  letter-spacing: 0.04em;
+  font-size: 19px;
+  color: #ecfff8;
+}
+.ledger-brand i {
+  display: grid;
+  place-items: center;
+  font: italic 900 26px/1 Georgia;
+  color: var(--deep);
+  background: var(--mint);
+  width: 36px;
+  height: 36px;
+  border-radius: 9px 2px 9px 2px;
+}
+.ledger-shell > aside .ledger-brand {
+  padding: 0 8px 23px;
+  border-bottom: 1px solid #ffffff26;
+}
+.ledger-shell > aside nav section {
+  margin-top: 26px;
+}
+.ledger-shell > aside nav h2 {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #a1bbb7;
+  margin: 0 12px 8px;
+}
+.ledger-shell > aside nav a {
+  color: #cddcd7;
+  display: flex;
+  gap: 13px;
+  align-items: center;
+  text-decoration: none;
+  padding: 9px 11px;
+  border-radius: 6px;
+  margin-top: 3px;
+}
+.ledger-shell > aside nav i {
+  font:
+    normal 21px/1 "Segoe UI Symbol",
+    sans-serif;
+  width: 22px;
+  text-align: center;
+}
+.ledger-shell > aside nav a:hover {
+  background: #ffffff0d;
+}
+.ledger-shell > aside nav a.active {
+  background: #ceeede;
+  color: #163932;
+  font-weight: 700;
+}
+.ledger-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 24px;
+}
+.ledger-avatar {
+  border: 1px solid #517074;
+  color: var(--mint);
+  padding: 6px 9px;
+  border-radius: 50%;
+}
+.ledger-user small,
+.ledger-user b {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.ledger-user b {
+  font-size: 13px;
+}
+.ledger-user small {
+  font-size: 11px;
+  color: #b4cac4;
+}
+.ledger-body {
+  min-width: 0;
+}
+.ledger-top {
+  height: 60px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 clamp(16px, 3vw, 48px);
+  color: var(--muted);
+  font-size: 13px;
+}
+.ledger-top em {
+  margin: 0 9px;
+  color: #a1afac;
+}
+.ledger-top .ledger-logout {
+  margin-left: auto;
+  background: transparent;
+  border: 0;
+  font-size: 13px;
+}
+.ledger-top .menu {
+  display: none;
+}
+.ledger-page {
+  max-width: 1660px;
+  margin: auto;
+  padding: clamp(22px, 3vw, 48px);
+}
+.ledger-head,
+.ledger-section,
+.ledger-dialog header,
+.ledger-dialog footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.ledger-head {
+  margin: 0 0 26px;
+  flex-wrap: wrap;
+}
+.ledger-head h1,
+.ledger-entry h1 {
+  font-size: clamp(26px, 3vw, 39px);
+  letter-spacing: -0.04em;
+  line-height: 1.25;
+  color: var(--ink);
+  margin: 0;
+}
+.ledger-head p,
+.ledger-entry p {
+  color: var(--muted);
+  margin: 7px 0 0;
+}
+.ledger-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  overflow: hidden;
+  margin: 15px 0;
+  box-shadow: 0 3px 12px #17382706;
+}
+.ledger-section {
+  padding: 17px 21px;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-section h2,
+.ledger-dialog h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+}
+.ledger-section > span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.ledger-toolbar,
+.ledger-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ledger-toolbar {
+  padding: 14px 20px;
+  background: #fbfcfa;
+}
+.ledger-toolbar label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ledger-toolbar input[type="search"] {
+  min-width: min(235px, 100%);
+}
+.ledger-page :is(input, button, select),
+.ledger-dialog :is(button, select, input, textarea),
+.ledger-top button,
+.ledger-login :is(button, input) {
+  color: var(--ink);
+  background: #fff;
+  border: 1px solid #c9d5d1;
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 14px;
+  max-width: 100%;
+}
+.ledger-page button:hover,
+.ledger-dialog button:hover {
+  border-color: #72968d;
+}
+.ledger-page .ledger-primary,
+.ledger-entry .ledger-primary,
+.ledger-dialog .ledger-primary {
+  background: #18544a;
+  border-color: #18544a;
+  color: white;
+  font-weight: 650;
+}
+.ledger-table {
+  overflow-x: auto;
+}
+.ledger-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 14px;
+  text-align: left;
+}
+.ledger-table th {
+  background: #ecf2ef;
+  color: #4c6360;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ledger-table th,
+.ledger-table td {
+  padding: 12px 16px;
+  border-bottom: 1px solid #e8eeeb;
+}
+.ledger-table tr:last-child td {
+  border: 0;
+}
+.ledger-table tr:hover td {
+  background: #fafcf9;
+}
+.ledger-table td {
+  overflow-wrap: anywhere;
+  min-width: 70px;
+}
+.ledger-table td:first-child {
+  min-width: 150px;
+}
+.ledger-table small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ledger-page a {
+  color: #1d6856;
+  text-underline-offset: 3px;
+}
+.ledger-page .ledger-identity {
+  text-decoration: none;
+  display: block;
+}
+.ledger-identity:hover b {
+  text-decoration: underline;
+}
+.ledger-badge {
+  display: inline-block;
+  background: #edf0ed;
+  color: #4d5d58;
+  border-radius: 4px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  font-size: 12px;
+}
+.ledger-badge.active {
+  background: #def3e8;
+  color: #176444;
+}
+.ledger-empty {
+  padding: 36px;
+  text-align: center;
+  color: var(--muted);
+}
+.ledger-back {
+  font-size: 13px;
+  display: inline-block;
+  margin-bottom: 20px;
+}
+.ledger-tabs {
+  display: flex;
+  gap: 6px;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-tabs button {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  white-space: nowrap;
+  border-bottom: 3px solid transparent;
+}
+.ledger-tabs button[aria-pressed="true"] {
+  color: #17644d;
+  border-color: #268064;
+  font-weight: bold;
+}
+.ledger-facts,
+.ledger-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: 20px;
+  margin: 0;
+}
+.ledger-facts dt {
+  font-size: 12px;
+  color: var(--muted);
+}
+.ledger-facts dd {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.ledger-dialog {
+  padding: 0;
+  width: min(540px, calc(100vw - 32px));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  box-shadow: 0 20px 80px #09272245;
+  max-height: 90dvh;
+}
+.ledger-dialog::backdrop {
+  background: #09262280;
+}
+.ledger-dialog header,
+.ledger-dialog footer {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+.ledger-dialog footer {
+  justify-content: flex-end;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.ledger-dialog p {
+  padding: 0 20px;
+}
+.ledger-fields:empty {
+  display: none;
+}
+.ledger-fields label,
+.ledger-entry label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ledger-fields label:has(textarea) {
+  grid-column: 1/-1;
+}
+.ledger-fields :is(input, textarea, select),
+.ledger-entry input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.ledger-fields label span {
+  color: #477a70;
+}
+.ledger-error {
+  color: #a53530 !important;
+}
+.ledger-login {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(280px, 0.86fr) 1.14fr;
+}
+.ledger-login-art {
+  background-color: var(--deep);
+  background-image:
+    linear-gradient(#a9d4c40a 1px, transparent 1px),
+    linear-gradient(90deg, #a9d4c40a 1px, transparent 1px);
+  background-size: 36px 36px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(24px, 5vw, 80px);
+  overflow: hidden;
+}
+.ledger-login-caption {
+  color: #bdded3;
+  letter-spacing: 0.2em;
+}
+.ledger-orbit {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  max-width: 440px;
+  align-self: center;
+}
+.ledger-orbit i {
+  position: absolute;
+  inset: 12%;
+  border: 1px solid #a6dfc7a6;
+  border-radius: 50%;
+  transform: rotate(-38deg) scaleX(0.48);
+}
+.ledger-orbit i:nth-child(2) {
+  transform: rotate(22deg) scaleX(0.48);
+}
+.ledger-orbit i:nth-child(3) {
+  transform: rotate(82deg) scaleX(0.48);
+}
+.ledger-orbit b {
+  font: italic bold clamp(50px, 6vw, 100px) Georgia;
+  color: #ceefdf;
+  text-shadow: 0 5px 15px #10282b;
+}
+.ledger-entry {
+  display: grid;
+  place-items: center;
+  padding: 32px;
+}
+.ledger-entry form {
+  width: min(100%, 380px);
+}
+.ledger-entry label {
+  margin-top: 20px;
+}
+.ledger-entry form > button {
+  width: 100%;
+  margin-top: 24px;
+  padding: 12px;
+}
+@media (max-width: 780px) {
+  .ledger-shell {
+    display: block;
+  }
+  .ledger-shell > aside {
+    display: none;
+  }
+  .ledger-shell > aside.open {
+    display: flex;
+    position: fixed;
+    top: 60px;
+    left: 0;
+    width: 218px;
+    height: calc(100dvh - 60px);
+    z-index: 10;
+    box-shadow: 12px 0 40px #13322d40;
+  }
+  .ledger-top .menu {
+    display: block;
+  }
+  .ledger-toolbar {
+    padding: 12px;
+  }
+  .ledger-toolbar > input[type="search"] {
+    width: 100%;
+  }
+  .ledger-page {
+    padding: 22px 14px;
+  }
+  .ledger-table :is(th, td) {
+    padding: 10px;
+  }
+  .ledger-fields {
+    gap: 12px;
+  }
+  .ledger-login {
+    display: flex;
+    flex-direction: column;
+  }
+  .ledger-login-art {
+    padding: 22px;
+  }
+  .ledger-login-caption,
+  .ledger-orbit {
+    display: none;
+  }
+  .ledger-entry {
+    flex: 1;
+  }
+  .ledger-facts {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 480px) {
+  .ledger-fields {
+    grid-template-columns: 1fr;
+  }
+  .ledger-head {
+    gap: 16px;
+  }
+  .ledger-fields label:has(textarea) {
+    grid-column: auto;
+  }
+}

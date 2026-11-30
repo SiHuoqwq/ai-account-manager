@@ -1,28 +1,21 @@
-import { useEffect, useState } from "react";
-
-import styles from "./HealthPage.module.css";
-
+import { api, useResource } from "../business/data";
+import { PageHead, LoadState } from "../business/ui";
 export function HealthPage() {
-  const [status, setStatus] = useState("loading");
-
-  useEffect(() => {
-    fetch("/api/health")
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Health request failed");
-        }
-        return response.json();
-      })
-      .then((payload: { status: string }) => setStatus(payload.status))
-      .catch(() => setStatus("unavailable"));
-  }, []);
-
+  const { data, error, reload } = useResource("health", () =>
+    api<{ status: string }>("health"),
+  );
   return (
-    <main className={styles.page}>
-      <section className={styles.card}>
-        <p className={styles.eyebrow}>Internal AI Account Manager</p>
-        <h1 className={styles.title}>Application shell</h1>
-        <p className={styles.status}>API health: {status}</p>
+    <main className="ledger-page">
+      <PageHead title="服务状态" />
+      <section className="ledger-card">
+        {data ? (
+          <div className="ledger-section">
+            <h2>接口服务</h2>
+            <span>{data.status === "ok" ? "运行正常" : "状态异常"}</span>
+          </div>
+        ) : (
+          <LoadState error={error} reload={reload} />
+        )}
       </section>
     </main>
   );
