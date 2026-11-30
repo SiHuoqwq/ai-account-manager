@@ -1,10 +1,10 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text, or_, select
+from sqlalchemy import Date, DateTime, Enum as SqlEnum, ForeignKey, Index, Integer, String, Text, or_, select, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, TimestampMixin
+from app.db.base import Base, TimestampMixin, shanghai_today
 
 
 class AssignmentStatus(StrEnum):
@@ -15,6 +15,16 @@ class AssignmentStatus(StrEnum):
 
 class AccountAssignment(TimestampMixin, Base):
     __tablename__ = "account_assignments"
+    __table_args__ = (
+        Index(
+            "uq_account_assignment_active_pair",
+            "account_id",
+            "user_id",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
@@ -30,11 +40,28 @@ class AccountAssignment(TimestampMixin, Base):
 
     @property
     def is_active(self) -> bool:
-        return self.status == AssignmentStatus.ACTIVE
+        return self.active_on(shanghai_today())
+
+    def active_on(self, check_date: date) -> bool:
+        return (
+            self.status == AssignmentStatus.ACTIVE
+            and self.start_date <= check_date
+            and (self.end_date is None or self.end_date >= check_date)
+        )
 
 
 class DeviceAssignment(TimestampMixin, Base):
     __tablename__ = "device_assignments"
+    __table_args__ = (
+        Index(
+            "uq_device_assignment_active_pair",
+            "account_id",
+            "device_id",
+            unique=True,
+            sqlite_where=text("status = 'active'"),
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
@@ -50,15 +77,23 @@ class DeviceAssignment(TimestampMixin, Base):
 
     @property
     def is_active(self) -> bool:
-        return self.status == AssignmentStatus.ACTIVE
+        return self.active_on(shanghai_today())
+
+    def active_on(self, check_date: date) -> bool:
+        return (
+            self.status == AssignmentStatus.ACTIVE
+            and self.start_date <= check_date
+            and (self.end_date is None or self.end_date >= check_date)
+        )
 
 
 def active_account_assignments(db, user_id: int, as_of: date | None = None) -> list[AccountAssignment]:
-    check_date = as_of or date.today()
+    check_date = as_of or shanghai_today()
     statement = (
         select(AccountAssignment)
         .where(AccountAssignment.user_id == user_id)
         .where(AccountAssignment.status == AssignmentStatus.ACTIVE)
+        .where(AccountAssignment.start_date <= check_date)
         .where(or_(AccountAssignment.end_date.is_(None), AccountAssignment.end_date >= check_date))
         .order_by(AccountAssignment.id)
     )

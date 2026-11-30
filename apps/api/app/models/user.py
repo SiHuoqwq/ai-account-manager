@@ -38,4 +38,4 @@ class User(TimestampMixin, Base):
     )
     assignments: Mapped[list["AccountAssignment"]] = relationship("AccountAssignment", back_populates="user")
     devices: Mapped[list["Device"]] = relationship("Device", back_populates="user")
-    sessions: Mapped[list["Session"]] = relationship("Session", back_populates="user", cascade="all, delete-orphan")
+    sessions: Mapped[list["Session"]] = relationship("Session", back_populates="user")

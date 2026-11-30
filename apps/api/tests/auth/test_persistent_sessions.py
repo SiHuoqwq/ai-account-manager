@@ -7,9 +7,7 @@ from app.models.user import User
 
 
 def setup_function() -> None:
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    service.USERS.clear()
+    pass
 
 
 def test_session_survives_auth_service_reload() -> None:

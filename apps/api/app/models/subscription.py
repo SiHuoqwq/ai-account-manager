@@ -39,4 +39,4 @@ class Subscription(TimestampMixin, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     account: Mapped["Account"] = relationship("Account", back_populates="subscriptions")
-    renewals: Mapped[list["Renewal"]] = relationship("Renewal", back_populates="subscription", cascade="all, delete-orphan")
+    renewals: Mapped[list["Renewal"]] = relationship("Renewal", back_populates="subscription")

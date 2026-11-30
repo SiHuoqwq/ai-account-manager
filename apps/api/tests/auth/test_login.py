@@ -5,7 +5,6 @@ from app.auth.service import USERS, add_user
 
 
 def setup_function() -> None:
-    USERS.clear()
     add_user("employee@example.com", "employee-password", "employee")
     add_user("admin@example.com", "admin-password", "admin")
 
@@ -43,7 +42,7 @@ def test_inactive_user_cannot_use_existing_session() -> None:
 
     user = USERS["employee@example.com"]
     token = create_session(user)
-    user.is_active = False
+    add_user("employee@example.com", "employee-password", "employee", is_active=False)
 
     assert get_session_user(token) is None
     assert token not in SESSIONS

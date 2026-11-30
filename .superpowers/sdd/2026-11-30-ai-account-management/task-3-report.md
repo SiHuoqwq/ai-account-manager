@@ -94,3 +94,76 @@ subscriptions, tools, users
 
 - Docker and PostgreSQL integration were not run per instruction. Migration and relationship verification used isolated SQLite databases. PostgreSQL-specific startup and live database behavior remain to be checked in an environment with the database service available.
 - The complete suite retains one pre-existing Starlette/httpx deprecation warning.
+
+## Fix round 1
+
+### Status
+
+Implemented review fixes and committed as `fix: harden task 3 schema and relationships`.
+
+### Fixes
+
+- Made `TimestampMixin.created_at` and `updated_at` explicit `DateTime(timezone=True)` columns with Asia/Shanghai-aware defaults.
+- Added Asia/Shanghai current-date semantics to account and device assignment visibility, including future start dates and end dates.
+- Replaced migration metadata `create_all` and `drop_all` calls with explicit stable table and index operations.
+- Removed runtime schema creation from authentication service paths. Test schema creation is centralized in the pytest fixture.
+- Changed compatibility cleanup and user deletion to deactivate users. Removed destructive delete-orphan cascades from account, device, subscription, renewal, assignment, and session relationships.
+- Added partial unique indexes for active account-user and account-device assignments so ended historical rows remain available for later assignments.
+- Added regression coverage for one employee assigned to multiple accounts, future assignments, device assignment dates, timestamps, duplicate active assignments, and historical transitions.
+- Updated the changed-files coverage through the appended report and included all fix-round files below.
+
+### Exact verification commands and output
+
+The initial regression run after adding the fix tests was run with:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/models/test_relationships.py apps/api/tests/auth/test_persistent_sessions.py -v
+11 collected, future assignment and device date tests failed as expected before the implementation fixes.
+```
+
+The focused fix run was:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/models/test_relationships.py apps/api/tests/auth/test_persistent_sessions.py -q
+11 passed in 16.39s
+```
+
+Migration verification was run against SQLite with:
+
+```text
+$env:DATABASE_URL = 'sqlite:///C:/Users/Administrator/.codex/worktrees/ai-account-manager-implementation/AI账号管理软件/apps/api/migration.sqlite3'
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m alembic upgrade head
+INFO ... Running upgrade  -> 001_initial_schema
+```
+
+The resulting table inspection printed all 14 expected tables, including `alembic_version`. The downgrade command then completed with:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m alembic downgrade base
+INFO ... Running downgrade 001_initial_schema ->
+```
+
+`git diff --check` completed with only Git's LF-to-CRLF normalization warnings and no whitespace errors.
+
+### Changed files
+
+- `apps/api/alembic/versions/001_initial_schema.py`
+- `apps/api/app/auth/service.py`
+- `apps/api/app/db/base.py`
+- `apps/api/app/models/account.py`
+- `apps/api/app/models/assignment.py`
+- `apps/api/app/models/device.py`
+- `apps/api/app/models/subscription.py`
+- `apps/api/app/models/user.py`
+- `apps/api/tests/auth/test_login.py`
+- `apps/api/tests/auth/test_permissions.py`
+- `apps/api/tests/auth/test_persistent_sessions.py`
+- `apps/api/tests/conftest.py`
+- `apps/api/tests/models/test_relationships.py`
+- `.superpowers/sdd/2026-11-30-ai-account-management/task-3-report.md`
+
+### Remaining concerns
+
+- The requested full API suite was not run after the fix because the user requested stopping after the current edit/test command. The focused fix suite and SQLite migration upgrade/downgrade passed.
+- Docker and PostgreSQL integration were not run. PostgreSQL-specific index DDL and live database behavior remain unverified.
+- The SQLite migration verification file remains in the worktree because the cleanup command was rejected by the execution environment. It is ignored by Git and is not included in the commit.

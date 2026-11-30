@@ -7,10 +7,10 @@ from collections.abc import Iterator
 from datetime import timedelta
 from typing import MutableMapping
 
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
-from app.db.base import Base, as_shanghai, shanghai_now
-from app.db.session import SessionLocal, engine
+from app.db.base import as_shanghai, shanghai_now
+from app.db.session import SessionLocal
 from app.models import Session as SessionRecord
 from app.models.user import User, UserRole
 
@@ -40,7 +40,7 @@ class _UserCompatibilityStore(MutableMapping[str, User]):
             user = db.scalar(select(User).where(User.email == email.lower()))
             if user is None:
                 raise KeyError(email)
-            db.delete(user)
+            user.is_active = False
             db.commit()
         self._cache.pop(email.lower(), None)
 
@@ -53,17 +53,11 @@ class _UserCompatibilityStore(MutableMapping[str, User]):
             return len(db.scalars(select(User)).all())
 
     def clear(self) -> None:
-        _ensure_schema()
         with SessionLocal() as db:
-            db.execute(delete(User))
+            for user in db.scalars(select(User)).all():
+                user.is_active = False
             db.commit()
         self._cache.clear()
-
-
-def _ensure_schema() -> None:
-    import app.models  # noqa: F401
-
-    Base.metadata.create_all(engine)
 
 
 def hash_password(password: str) -> str:
@@ -84,7 +78,6 @@ def verify_password(password: str, encoded: str) -> bool:
 
 
 def add_user(email: str, password: str, role: str, *, is_active: bool = True) -> User:
-    _ensure_schema()
     normalized_email = email.lower()
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == normalized_email))
@@ -129,7 +122,6 @@ class _SessionCompatibilityStore:
     def __contains__(self, token: object) -> bool:
         if not isinstance(token, str):
             return False
-        _ensure_schema()
         with SessionLocal() as db:
             session = db.scalar(select(SessionRecord).where(SessionRecord.token_hash == _token_hash(token)))
             return session is not None and session.revoked_at is None and as_shanghai(session.expires_at) > shanghai_now()
@@ -140,7 +132,6 @@ SESSIONS = _SessionCompatibilityStore()
 
 def authenticate(email: str, password: str) -> User | None:
     _ensure_bootstrap_users()
-    _ensure_schema()
     normalized_email = email.lower()
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == normalized_email))
@@ -155,7 +146,6 @@ def _token_hash(token: str) -> str:
 
 
 def create_session(user: User) -> str:
-    _ensure_schema()
     token = secrets.token_urlsafe(32)
     now = shanghai_now()
     with SessionLocal() as db:
@@ -170,7 +160,6 @@ def create_session(user: User) -> str:
 def get_session_user(token: str | None) -> User | None:
     if not token:
         return None
-    _ensure_schema()
     now = shanghai_now()
     with SessionLocal() as db:
         session = db.scalar(select(SessionRecord).where(SessionRecord.token_hash == _token_hash(token)))

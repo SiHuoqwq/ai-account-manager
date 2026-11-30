@@ -35,4 +35,4 @@ class Device(TimestampMixin, Base):
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User | None"] = relationship("User", back_populates="devices")
-    assignments: Mapped[list["DeviceAssignment"]] = relationship("DeviceAssignment", back_populates="device", cascade="all, delete-orphan")
+    assignments: Mapped[list["DeviceAssignment"]] = relationship("DeviceAssignment", back_populates="device")
