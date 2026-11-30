@@ -103,6 +103,9 @@ def process_row(db, sheet, cells, headers, actor_id, seen):
     original = display(sheet, record) if record else {}
     previous = {k: getattr(record, sheet.attr(k)) for k in sheet.fields} if record else {}
     payload = sheet.schema.model_validate(previous | values).model_dump(include=set(sheet.fields))
+    if sheet.model is User and "left_on" in values:
+        if record is None or record.is_active or payload["left_on"] != record.left_on:
+            raise ValueError("离职日期由任务中心管理，请通过离职流程处理")
     if record is None:
         row_id = row_id or (db.scalar(select(func.max(sheet.model.id))) or 0) + 1
     else:

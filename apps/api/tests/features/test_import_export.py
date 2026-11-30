@@ -1,10 +1,13 @@
+from datetime import timedelta
 from io import BytesIO
 
 from openpyxl import Workbook, load_workbook
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Tool
+from app.features.workflows.schemas import Start
+from app.features.workflows.service import start_run
+from app.models import Tool, User
 from transfer_fixtures import transfer_api
 
 
@@ -79,6 +82,39 @@ def test_import_export(transfer_api):
     assert restored["errors"] == []
     assert all(row["action"] == "unchanged" for row in restored["rows"])
     assert client.get("/api/settings/audits", params={"entity": "excel"}).json()[0]["action"] == "export"
+
+
+def test_import_requires_offboarding_workflow(transfer_api):
+    client, engine, current, staff = transfer_api
+    headers = ["邮箱", "离职日期"]
+    report = preview(client, {"员工": [
+        headers, [staff.email, "2026-11-01"], ["new@example.com", "2026-11-01"],
+    ]})
+    assert [error["row"] for error in report["errors"]] == [2, 3]
+    assert all("任务中心" in error["message"] for error in report["errors"])
+    assert report["token"] is None
+    with Session(engine) as db:
+        assert db.get(User, staff.id).left_on is None
+        assert db.scalar(select(User).where(User.email == "new@example.com")) is None
+        start_run(db, current[0], staff.id, "offboarding", Start())
+        db.commit()
+        departure = db.get(User, staff.id).left_on
+
+    changed = preview(client, {"员工": [headers, [staff.email, departure - timedelta(days=1)]]})
+    assert changed["token"] is None
+    assert "任务中心" in changed["errors"][0]["message"]
+
+    exported = client.get("/api/settings/export", params={"scope": "员工"})
+    assert exported.is_success
+    report = client.post("/api/settings/import/preview", content=exported.content).json()
+    assert report["errors"] == []
+    departed = next(row for row in report["rows"] if row["id"] == staff.id)
+    assert departed["after"]["离职日期"] == departure.isoformat()
+    assert departed["action"] == "unchanged"
+    assert confirm(client, report).json() == {"count": 0}
+    with Session(engine) as db:
+        assert db.get(User, staff.id).is_active is False
+        assert db.get(User, staff.id).left_on == departure
 
 
 def test_invalid_batch(transfer_api):
