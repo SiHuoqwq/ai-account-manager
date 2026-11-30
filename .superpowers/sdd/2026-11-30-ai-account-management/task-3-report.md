@@ -167,3 +167,68 @@ INFO ... Running downgrade 001_initial_schema ->
 - The requested full API suite was not run after the fix because the user requested stopping after the current edit/test command. The focused fix suite and SQLite migration upgrade/downgrade passed.
 - Docker and PostgreSQL integration were not run. PostgreSQL-specific index DDL and live database behavior remain unverified.
 - The SQLite migration verification file remains in the worktree because the cleanup command was rejected by the execution environment. It is ignored by Git and is not included in the commit.
+
+## Fix round 2
+
+### Status
+
+Changed the session foreign key to `RESTRICT` in the ORM model and explicit initial migration. Committed as `fix: preserve session history on user deletion`.
+
+### Test-first evidence
+
+Added `test_session_user_relationship_is_non_destructive` before the production change. The focused red run was:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/auth/test_persistent_sessions.py::test_session_user_relationship_is_non_destructive -v
+FAILED: AssertionError: assert 'CASCADE' == 'RESTRICT'
+```
+
+After changing both definitions to `RESTRICT`, the focused green run was:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/auth/test_persistent_sessions.py::test_session_user_relationship_is_non_destructive apps/api/tests/auth/test_persistent_sessions.py::test_inactive_database_user_is_rejected_for_existing_session -v
+2 passed in 2.43s
+```
+
+### Migration verification
+
+The SQLite migration command ran with the bundled runtime:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m alembic upgrade head
+INFO ... Running upgrade  -> 001_initial_schema
+```
+
+SQLite foreign-key inspection printed:
+
+```text
+sessions_fk_ondelete= RESTRICT
+```
+
+The downgrade command completed successfully:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m alembic downgrade base
+INFO ... Running downgrade 001_initial_schema ->
+```
+
+### Full API verification
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests -v
+19 passed, 1 warning in 26.92s
+```
+
+The warning remains the installed Starlette deprecation warning for the `httpx` compatibility path.
+
+### Changed files
+
+- `apps/api/app/models/session.py`
+- `apps/api/alembic/versions/001_initial_schema.py`
+- `apps/api/tests/auth/test_persistent_sessions.py`
+- `.superpowers/sdd/2026-11-30-ai-account-management/task-3-report.md`
+
+### Concerns
+
+- Docker and PostgreSQL integration were not run, as requested. The migration constraint was verified on SQLite.
+- The ignored SQLite migration verification file remains in the worktree and is not included in the commit.
