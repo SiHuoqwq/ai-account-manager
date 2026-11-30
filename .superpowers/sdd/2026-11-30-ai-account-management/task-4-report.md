@@ -188,3 +188,66 @@ dist/assets/index-CzNQiKba.js   313.81 kB │ gzip: 99.36 kB
 ```
 
 No production-code changes were required after the import correction. The final verification update was committed separately, and the existing `docs/` changes remain unstaged.
+
+## Fix round 2 handoff
+
+The remaining update-mutation gap was subscription renewal. `create_renewal` updates the subscription amount, currency, and next renewal date, but previously rejected only archived subscriptions. It now rejects inactive and archived subscriptions before creating a renewal or changing subscription fields. The existing account, device, and direct subscription update guards were preserved.
+
+### TDD red evidence
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/features/test_account_api.py::test_inactive_subscription_renewal_is_rejected_without_mutating_history -q
+F                                                                        [100%]
+E       assert response.status_code == 422
+E       assert 201 == 422
+1 failed, 1 warning in 2.69s
+```
+
+### Exact verification commands and outputs
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/features/test_account_api.py::test_inactive_subscription_renewal_is_rejected_without_mutating_history -q
+.                                                                        [100%]
+1 passed, 1 warning in 2.69s
+```
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest 'apps/api/tests/features/test_account_api.py::test_inactive_entities_are_rejected_by_related_mutations' 'apps/api/tests/features/test_account_api.py::test_account_update_rejects_inactive_and_archived_records_without_mutating_history' 'apps/api/tests/features/test_account_api.py::test_device_update_rejects_inactive_and_archived_records_without_mutating_history' 'apps/api/tests/features/test_account_api.py::test_subscription_update_rejects_inactive_and_archived_records_without_mutating_history' 'apps/api/tests/features/test_account_api.py::test_inactive_subscription_renewal_is_rejected_without_mutating_history' -v
+============================= test session starts =============================
+platform win32 -- Python 3.12.14, pytest-8.4.2, pluggy-1.7.0 -- C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe
+collected 5 items
+apps\api\tests\features\test_account_api.py::test_inactive_entities_are_rejected_by_related_mutations PASSED [ 20%]
+apps\api\tests\features\test_account_api.py::test_account_update_rejects_inactive_and_archived_records_without_mutating_history PASSED [ 40%]
+apps\api\tests\features\test_account_api.py::test_device_update_rejects_inactive_and_archived_records_without_mutating_history PASSED [ 60%]
+apps\api\tests\features\test_subscription_update_rejects_inactive_and_archived_records_without_mutating_history PASSED [ 80%]
+apps\api\tests\features\test_account_api.py::test_inactive_subscription_renewal_is_rejected_without_mutating_history PASSED [100%]
+======================== 5 passed, 1 warning in 11.65s ========================
+```
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests -q
+.............
+................
+..........                                  [100%]
+39 passed, 1 warning in 79.70s (0:01:19)
+```
+
+```text
+npm --prefix apps/web run build
+> ai-account-manager-web@0.1.0 build
+> tsc -b && vite build
+vite v8.4.0 building client environment for production...
+✓ 27 modules transformed.
+dist/index.html                   0.40 kB │ gzip:  0.27 kB
+dist/assets/index-DBLK7_MB.css    0.42 kB │ gzip:  0.27 kB
+dist/assets/index-CzNQiKba.js   313.81 kB │ gzip: 99.36 kB
+✓ built in 226ms
+```
+
+### Fix round 2 changed files
+
+- `apps/api/app/features/subscriptions/service.py`
+- `apps/api/tests/features/test_account_api.py`
+- `.superpowers/sdd/2026-11-30-ai-account-management/task-4-report.md`
+
+The existing `docs/` changes remain unstaged and were excluded from the fix commit. The API suite still emits the existing Starlette/httpx deprecation warning. PostgreSQL and Docker integration remain unverified.

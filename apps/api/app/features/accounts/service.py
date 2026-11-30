@@ -250,6 +250,8 @@ def create_account(db: Session, payload: AccountCreate, actor: User) -> Account:
 
 def update_account(db: Session, account_id: int, payload: AccountUpdate, actor: User) -> Account:
     account = _account(db, account_id)
+    if account.status != AccountStatus.ACTIVE or account.archived_at is not None:
+        raise ValidationError("Cannot update an inactive or archived account")
     before = account_snapshot(account)
     values = payload.model_dump(exclude_unset=True)
     if "tool_id" in values:
@@ -372,6 +374,8 @@ def update_device(db: Session, device_id: int, payload: DeviceUpdate, actor: Use
     device = db.get(Device, device_id)
     if device is None:
         raise NotFoundError("Device not found")
+    if device.status != DeviceStatus.ACTIVE or device.archived_at is not None:
+        raise ValidationError("Cannot update an inactive or archived device")
     if payload.user_id is not None:
         _user(db, payload.user_id)
     before = {"name": device.name, "status": device.status.value, "user_id": device.user_id}

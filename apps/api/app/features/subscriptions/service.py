@@ -37,6 +37,8 @@ def update_subscription(db: Session, subscription_id: int, payload: Subscription
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
         raise NotFoundError("Subscription not found")
+    if subscription.status != SubscriptionStatus.ACTIVE or subscription.archived_at is not None:
+        raise ValidationError("Cannot update an inactive or archived subscription")
     values = payload.model_dump(exclude_unset=True)
     start_date = values.get("start_date", subscription.start_date)
     next_renewal_date = values.get("next_renewal_date", subscription.next_renewal_date)
@@ -67,8 +69,8 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
         raise NotFoundError("Subscription not found")
-    if subscription.archived_at is not None:
-        raise ValidationError("Cannot renew an archived subscription")
+    if subscription.status != SubscriptionStatus.ACTIVE or subscription.archived_at is not None:
+        raise ValidationError("Cannot renew an inactive or archived subscription")
     if payload.next_renewal_date < payload.renewed_at.date():
         raise ConflictError("next_renewal_date must be on or after renewed_at")
     before = {

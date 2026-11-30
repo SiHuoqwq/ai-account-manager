@@ -3,9 +3,10 @@ from datetime import date
 from fastapi.testclient import TestClient
 
 from app.auth.service import add_user
+from app.db.base import shanghai_now
 from app.db.session import SessionLocal
 from app.main import app
-from app.models import AuditLog, User
+from app.models import AuditLog, Device, Renewal, Subscription, User
 
 
 def setup_function() -> None:
@@ -306,3 +307,88 @@ def test_tool_name_update_returns_conflict_response() -> None:
     second = admin.post("/api/tools", json={"name": "Second tool", "vendor": "Vendor"}).json()
     response = admin.patch(f"/api/tools/{first['id']}", json={"name": second["name"]})
     assert response.status_code == 409
+
+
+def test_account_update_rejects_inactive_and_archived_records_without_mutating_history() -> None:
+    admin = logged_in("admin@example.com", "admin-password")
+    tool = admin.post("/api/tools", json={"name": "Account update guards", "vendor": "Vendor"}).json()
+    inactive = admin.post("/api/accounts", json={"tool_id": tool["id"], "registered_name": "Inactive", "identifier": "inactive-update@example.com", "status": "inactive"}).json()
+    inactive_response = admin.patch(f"/api/accounts/{inactive['id']}", json={"registered_name": "Changed"})
+    assert inactive_response.status_code == 422
+    assert admin.get(f"/api/accounts/{inactive['id']}").json()["registered_name"] == "Inactive"
+
+    archived = admin.post("/api/accounts", json={"tool_id": tool["id"], "registered_name": "Archived", "identifier": "archived-update@example.com"}).json()
+    assert admin.delete(f"/api/accounts/{archived['id']}").status_code == 200
+    archived_response = admin.patch(f"/api/accounts/{archived['id']}", json={"registered_name": "Changed"})
+    assert archived_response.status_code == 422
+    assert admin.get(f"/api/accounts/{archived['id']}").json()["registered_name"] == "Archived"
+
+
+def test_device_update_rejects_inactive_and_archived_records_without_mutating_history() -> None:
+    admin = logged_in("admin@example.com", "admin-password")
+    inactive = admin.post("/api/devices", json={"name": "Inactive device", "device_number": "D-INACTIVE-UPDATE", "device_type": "laptop", "status": "inactive"}).json()
+    inactive_response = admin.patch(f"/api/devices/{inactive['id']}", json={"name": "Changed"})
+    assert inactive_response.status_code == 422
+
+    archived = admin.post("/api/devices", json={"name": "Archived device", "device_number": "D-ARCHIVED-UPDATE", "device_type": "laptop"}).json()
+    with SessionLocal() as db:
+        device = db.get(Device, archived["id"])
+        assert device is not None
+        device.archived_at = shanghai_now()
+        db.commit()
+    archived_response = admin.patch(f"/api/devices/{archived['id']}", json={"name": "Changed"})
+    assert archived_response.status_code == 422
+    with SessionLocal() as db:
+        saved = db.get(Device, archived["id"])
+        assert saved is not None
+        assert saved.name == "Archived device"
+
+
+def test_subscription_update_rejects_inactive_and_archived_records_without_mutating_history() -> None:
+    admin = logged_in("admin@example.com", "admin-password")
+    tool = admin.post("/api/tools", json={"name": "Subscription update guards", "vendor": "Vendor"}).json()
+    account = admin.post("/api/accounts", json={"tool_id": tool["id"], "registered_name": "Account", "identifier": "subscription-update@example.com"}).json()
+    inactive = admin.post("/api/subscriptions", json={"account_id": account["id"], "plan_name": "Inactive", "billing_cycle": "monthly", "amount": "10", "start_date": "2026-01-01", "next_renewal_date": "2026-02-01", "status": "inactive"}).json()
+    inactive_response = admin.patch(f"/api/subscriptions/{inactive['id']}", json={"plan_name": "Changed"})
+    assert inactive_response.status_code == 422
+    assert admin.get(f"/api/subscriptions?account_id={account['id']}").json()[0]["plan_name"] == "Inactive"
+
+    archived = admin.post("/api/subscriptions", json={"account_id": account["id"], "plan_name": "Archived", "billing_cycle": "monthly", "amount": "20", "start_date": "2026-01-01", "next_renewal_date": "2026-02-01"}).json()
+    assert admin.delete(f"/api/subscriptions/{archived['id']}").status_code == 200
+    archived_response = admin.patch(f"/api/subscriptions/{archived['id']}", json={"plan_name": "Changed"})
+    assert archived_response.status_code == 422
+    with SessionLocal() as db:
+        saved = db.get(Subscription, archived["id"])
+        assert saved is not None
+        assert saved.plan_name == "Archived"
+
+
+def test_inactive_subscription_renewal_is_rejected_without_mutating_history() -> None:
+    admin = logged_in("admin@example.com", "admin-password")
+    tool = admin.post("/api/tools", json={"name": "Inactive renewal guard", "vendor": "Vendor"}).json()
+    account = admin.post("/api/accounts", json={"tool_id": tool["id"], "registered_name": "Account", "identifier": "inactive-renewal@example.com"}).json()
+    subscription = admin.post(
+        "/api/subscriptions",
+        json={
+            "account_id": account["id"],
+            "plan_name": "Inactive",
+            "billing_cycle": "monthly",
+            "amount": "10",
+            "start_date": "2026-01-01",
+            "next_renewal_date": "2026-02-01",
+            "status": "inactive",
+        },
+    ).json()
+
+    response = admin.post(
+        f"/api/subscriptions/{subscription['id']}/renewals",
+        json={"renewed_at": "2026-01-01T09:00:00+08:00", "amount": "20", "currency": "CNY", "next_renewal_date": "2026-03-01"},
+    )
+
+    assert response.status_code == 422
+    with SessionLocal() as db:
+        saved = db.get(Subscription, subscription["id"])
+        assert saved is not None
+        assert str(saved.amount) == "10.00"
+        assert saved.next_renewal_date == date(2026, 2, 1)
+        assert db.query(Renewal).filter(Renewal.subscription_id == subscription["id"]).count() == 0
