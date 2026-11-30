@@ -1,0 +1,40 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Navigate } from "react-router-dom";
+import { getCurrentUser, login as requestLogin, type AuthUser } from "./api";
+
+type AuthContextValue = {
+  user: AuthUser | null;
+  loading: boolean;
+  login: (email: string, password: string) => Promise<void>;
+};
+
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    getCurrentUser().then(setUser).catch(() => setUser(null)).finally(() => setLoading(false));
+  }, []);
+
+  const value = useMemo(() => ({
+    user,
+    loading,
+    login: async (email: string, password: string) => setUser(await requestLogin(email, password)),
+  }), [loading, user]);
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used inside AuthProvider");
+  return context;
+}
+
+export function ProtectedRoute({ children }: { children: ReactNode }) {
+  const { loading, user } = useAuth();
+  if (loading) return <p>Loading...</p>;
+  return user ? children : <Navigate to="/login" replace />;
+}
