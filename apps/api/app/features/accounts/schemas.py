@@ -88,6 +88,7 @@ class AccountUpdate(BaseModel):
     status: AccountStatus | None = None
     owner_user_id: int | None = Field(default=None, gt=0)
     notes: str | None = None
+    shared: bool | None = None
 
 
 class AccountResponse(BaseModel):
@@ -98,6 +99,7 @@ class AccountResponse(BaseModel):
     name: str
     identifier: str
     status: AccountStatus
+    shared: bool
     opened_by_user_id: int | None
     owner_user_id: int | None
     active_user_ids: list[int]

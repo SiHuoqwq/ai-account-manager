@@ -119,6 +119,19 @@ def create_device_assignment(payload: DeviceAssignmentCreate, db: Db, user: User
         raise fail(error) from error
 
 
+@router.get("/device-assignments", response_model=list[DeviceAssignmentResponse])
+def device_assignments(db: Db, user: User = Depends(require_admin), account_id: int | None = None, device_id: int | None = None):
+    return service.list_device_assignments(db, account_id, device_id)
+
+
+@router.get("/device-assignments/{assignment_id}", response_model=DeviceAssignmentResponse)
+def get_device_assignment(assignment_id: int, db: Db, user: User = Depends(require_admin)):
+    try:
+        return service.get_device_assignment(db, assignment_id)
+    except service.ServiceError as error:
+        raise fail(error) from error
+
+
 @router.post("/device-assignments/{assignment_id}/end", response_model=DeviceAssignmentResponse)
 def end_device_assignment(assignment_id: int, payload: AssignmentEnd, db: Db, user: User = Depends(require_admin)):
     try:

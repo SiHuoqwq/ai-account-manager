@@ -3,12 +3,15 @@ from sqlalchemy.orm import Session
 
 from app.db.base import shanghai_now
 from app.features.accounts.schemas import RenewalCreate, SubscriptionCreate, SubscriptionUpdate
-from app.features.accounts.service import ConflictError, NotFoundError, _account, _audit, list_accounts, visible_account
-from app.models import Renewal, Subscription, User, UserRole
+from app.features.accounts.service import ConflictError, NotFoundError, ServiceError, ValidationError, _account, _audit, list_accounts, visible_account
+from app.models import AccountStatus, Renewal, Subscription, User, UserRole
+from app.models.subscription import SubscriptionStatus
 
 
 def create_subscription(db: Session, payload: SubscriptionCreate, actor: User) -> Subscription:
     account = _account(db, payload.account_id)
+    if account.status != AccountStatus.ACTIVE or account.archived_at is not None:
+        raise ValidationError("Cannot create a subscription for an inactive or archived account")
     subscription = Subscription(account=account, **payload.model_dump(exclude={"account_id"}))
     db.add(subscription)
     db.flush()
@@ -53,7 +56,7 @@ def archive_subscription(db: Session, subscription_id: int, actor: User) -> Subs
     if subscription is None:
         raise NotFoundError("Subscription not found")
     subscription.archived_at = shanghai_now()
-    subscription.status = "cancelled"
+    subscription.status = SubscriptionStatus.CANCELLED
     _audit(db, actor, "state_change", "subscription", subscription.id, after={"status": subscription.status.value, "archived_at": str(subscription.archived_at)})
     db.commit()
     db.refresh(subscription)
@@ -64,14 +67,34 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
         raise NotFoundError("Subscription not found")
+    if subscription.archived_at is not None:
+        raise ValidationError("Cannot renew an archived subscription")
     if payload.next_renewal_date < payload.renewed_at.date():
         raise ConflictError("next_renewal_date must be on or after renewed_at")
+    before = {
+        "amount": format(subscription.amount, ".2f"),
+        "currency": subscription.currency,
+        "next_renewal_date": str(subscription.next_renewal_date),
+    }
     renewal = Renewal(subscription_id=subscription.id, account_id=subscription.account_id, created_by_user_id=actor.id, **payload.model_dump())
     db.add(renewal)
     subscription.next_renewal_date = payload.next_renewal_date
     subscription.amount = payload.amount
     subscription.currency = payload.currency
     db.flush()
+    _audit(
+        db,
+        actor,
+        "update",
+        "subscription",
+        subscription.id,
+        before=before,
+        after={
+            "amount": format(subscription.amount, ".2f"),
+            "currency": subscription.currency,
+            "next_renewal_date": str(subscription.next_renewal_date),
+        },
+    )
     _audit(db, actor, "create", "renewal", renewal.id, after={"subscription_id": subscription.id, "amount": str(renewal.amount), "next_renewal_date": str(renewal.next_renewal_date)})
     db.commit()
     db.refresh(renewal)

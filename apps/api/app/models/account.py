@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -20,6 +20,7 @@ class Account(TimestampMixin, Base):
     tool_id: Mapped[int] = mapped_column(ForeignKey("tools.id"), index=True)
     name: Mapped[str] = mapped_column(String(160))
     identifier: Mapped[str] = mapped_column(String(320), index=True)
+    is_shared: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
     status: Mapped[AccountStatus] = mapped_column(
         SqlEnum(AccountStatus, values_callable=lambda values: [value.value for value in values], native_enum=False),
         default=AccountStatus.ACTIVE,

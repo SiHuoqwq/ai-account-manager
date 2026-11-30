@@ -88,3 +88,71 @@ The complete API suite was started with the bundled runtime, reached 28 collecte
 - The complete API suite was interrupted before its final result, so the focused Task 4 suite and the pre-existing tests visible before interruption are the available API evidence for this commit.
 - The existing Starlette/httpx deprecation warning remains in the focused test output.
 - PostgreSQL and Docker integration were not run.
+
+## Review fix round
+
+### Fixes
+
+- Persisted `Account.is_shared` with an Alembic migration and exposed it as `shared` in account responses.
+- Prevented shared accounts and accounts with multiple active or future assignments from losing their responsible owner.
+- Applied `DeviceAssignment.active_on()` with Asia/Shanghai dates to employee device visibility.
+- Rejected subscriptions for inactive or archived accounts, device assignments for inactive or archived accounts and devices, and renewals for archived subscriptions.
+- Added a separate subscription `update` audit event with before and after amount, currency, and renewal date data when creating a renewal.
+- Added administrator device-assignment list and detail history routes.
+- Converted duplicate tool-name updates into a 409 API response.
+
+### Exact test evidence
+
+The first regression command was:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest 'apps/api/tests/features/test_account_api.py::test_shared_state_is_persisted_and_owner_cannot_be_removed' 'apps/api/tests/features/test_account_api.py::test_future_assignments_require_owner_before_account_becomes_shared' 'apps/api/tests/features/test_account_api.py::test_employee_device_scope_uses_assignment_dates' 'apps/api/tests/features/test_account_api.py::test_inactive_entities_are_rejected_by_related_mutations' 'apps/api/tests/features/test_account_api.py::test_renewal_writes_separate_subscription_mutation_audit' 'apps/api/tests/features/test_account_api.py::test_admin_can_list_and_read_device_assignment_history' 'apps/api/tests/features/test_account_api.py::test_tool_name_update_returns_conflict_response' -v
+7 failed, 1 warning in 19.27s
+```
+
+After the first implementation pass:
+
+```text
+7 collected
+5 passed, 2 failed, 1 warning in 18.74s
+```
+
+After fixing the service error export and decimal audit formatting:
+
+```text
+6 passed, 1 failed, 1 warning in 19.08s
+```
+
+The remaining failure exposed the existing string assignment in subscription archiving. The enum assignment was corrected. The next rerun initially failed during collection because `SubscriptionStatus` was imported from the package export even though Task 3 does not export it there.
+
+```text
+ERROR: found no collectors for C:\Users\Administrator\.codex\worktrees\ai-account-manager-implementation\AI账号管理软件\apps\api\tests\features\test_account_api.py::test_shared_state_is_persisted_and_owner_cannot_be_removed
+ImportError: cannot import name 'SubscriptionStatus' from 'app.models'
+1 warning in 2.3s
+```
+
+The import was corrected to `app.models.subscription.SubscriptionStatus`, then the user interrupted the following rerun before output was returned. A final post-interruption pass result is therefore unavailable.
+
+The web build result from the original Task 4 verification remains:
+
+```text
+npm --prefix apps/web run build
+✓ 27 modules transformed.
+✓ built in 604ms
+```
+
+### Changed files
+
+- `apps/api/alembic/versions/002_task4_shared_accounts.py`
+- `apps/api/app/features/accounts/router.py`
+- `apps/api/app/features/accounts/schemas.py`
+- `apps/api/app/features/accounts/service.py`
+- `apps/api/app/features/subscriptions/service.py`
+- `apps/api/app/models/account.py`
+- `apps/api/tests/features/test_account_api.py`
+- `.superpowers/sdd/2026-11-30-ai-account-management/task-4-report.md`
+
+### Review fix concerns
+
+- The final regression rerun was interrupted after the import correction, so the committed fix lacks a fresh post-correction green test result.
+- Existing documentation changes under `docs/` were left unstaged and excluded from the fix commit.

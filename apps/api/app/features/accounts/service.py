@@ -19,7 +19,7 @@ from app.features.accounts.schemas import (
     ToolCreate,
     ToolUpdate,
 )
-from app.models import Account, AccountAssignment, AccountStatus, AuditLog, Device, DeviceAssignment, DeviceStatus, Subscription, Tool, User, UserRole
+from app.models import Account, AccountAssignment, AccountStatus, AssignmentStatus, AuditLog, Device, DeviceAssignment, DeviceStatus, Subscription, Tool, User, UserRole
 from app.auth.service import hash_password
 
 
@@ -86,6 +86,13 @@ def _active_device_assignment(assignment: DeviceAssignment, check_date: date | N
     return assignment.active_on(check_date or shanghai_today())
 
 
+def _effective_assignment(assignment: AccountAssignment, check_date: date | None = None) -> bool:
+    current_date = check_date or shanghai_today()
+    return assignment.status == AssignmentStatus.ACTIVE and (
+        assignment.end_date is None or assignment.end_date >= current_date
+    )
+
+
 def account_snapshot(account: Account) -> dict[str, Any]:
     return {
         "id": account.id,
@@ -93,6 +100,7 @@ def account_snapshot(account: Account) -> dict[str, Any]:
         "registered_name": account.name,
         "identifier": account.identifier,
         "status": account.status.value,
+        "shared": account.is_shared,
         "opened_by_user_id": account.opened_by_user_id,
         "owner_user_id": account.owner_user_id,
         "notes": account.notes,
@@ -106,6 +114,7 @@ def serialize_account(account: Account, check_date: date | None = None) -> dict[
     return {
         **account_snapshot(account),
         "name": account.name,
+        "shared": account.is_shared,
         "tool_name": account.tool.name,
         "active_user_ids": active_users,
         "active_device_ids": active_devices,
@@ -156,7 +165,11 @@ def create_tool(db: Session, payload: ToolCreate, actor: User) -> Tool:
     db.add(tool)
     db.flush()
     _audit(db, actor, "create", "tool", tool.id, after={"name": tool.name, "vendor": tool.vendor})
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise ConflictError("Tool name already exists") from error
     db.refresh(tool)
     return tool
 
@@ -167,11 +180,18 @@ def list_tools(db: Session) -> list[Tool]:
 
 def update_tool(db: Session, tool_id: int, payload: ToolUpdate, actor: User) -> Tool:
     tool = _tool(db, tool_id)
+    values = payload.model_dump(exclude_unset=True)
+    if "name" in values and db.scalar(select(Tool).where(Tool.name == values["name"], Tool.id != tool.id)) is not None:
+        raise ConflictError("Tool name already exists")
     before = {"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active}
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    for key, value in values.items():
         setattr(tool, key, value)
     _audit(db, actor, "update", "tool", tool.id, before=before, after={"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active})
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise ConflictError("Tool name already exists") from error
     db.refresh(tool)
     return tool
 
@@ -218,6 +238,7 @@ def create_account(db: Session, payload: AccountCreate, actor: User) -> Account:
         status=payload.status,
         owner_user_id=payload.owner_user_id,
         opened_by_user_id=actor.id,
+        is_shared=payload.shared,
         notes=payload.notes,
     )
     db.add(account)
@@ -236,8 +257,17 @@ def update_account(db: Session, account_id: int, payload: AccountUpdate, actor: 
         _tool(db, account.tool_id)
     if "registered_name" in values:
         account.name = values.pop("registered_name")
-    if "owner_user_id" in values and values["owner_user_id"] is not None:
-        _user(db, values["owner_user_id"])
+    owner_user_id = values.pop("owner_user_id", account.owner_user_id)
+    if owner_user_id is not None:
+        _user(db, owner_user_id)
+    shared = values.pop("shared", account.is_shared)
+    effective_count = sum(_effective_assignment(item) for item in account.assignments)
+    if effective_count >= 2:
+        shared = True
+    if shared and owner_user_id is None:
+        raise ValidationError("Shared accounts require a responsible owner")
+    account.owner_user_id = owner_user_id
+    account.is_shared = shared
     for key, value in values.items():
         setattr(account, key, value)
     _audit(db, actor, "update", "account", account.id, before=before, after=account_snapshot(account))
@@ -260,10 +290,12 @@ def create_assignment(db: Session, payload: AssignmentCreate, actor: User) -> Ac
     user = _user(db, payload.user_id)
     if account.status != AccountStatus.ACTIVE:
         raise ValidationError("Cannot assign an inactive or archived account")
-    if payload.status == "active" and account.owner_user_id is None:
-        existing_active = sum(_active_assignment(item) for item in account.assignments)
-        if existing_active >= 1:
-            raise ValidationError("Shared accounts require a responsible owner")
+    if payload.status == AssignmentStatus.ACTIVE:
+        existing_effective = sum(_effective_assignment(item) for item in account.assignments)
+        if account.is_shared or existing_effective >= 1:
+            if account.owner_user_id is None:
+                raise ValidationError("Shared accounts require a responsible owner")
+            account.is_shared = True
     assignment = AccountAssignment(**payload.model_dump())
     db.add(assignment)
     try:
@@ -323,11 +355,17 @@ def create_device(db: Session, payload: DeviceCreate, actor: User) -> Device:
 
 def list_devices(db: Session, user: User) -> list[Device]:
     statement = select(Device).where(Device.archived_at.is_(None)).options(selectinload(Device.assignments)).order_by(Device.id)
-    if user.role != UserRole.ADMIN:
-        visible_accounts = list_accounts(db, user)
-        visible_ids = {account.id for account in visible_accounts}
-        statement = statement.where(or_(Device.user_id == user.id, Device.assignments.any(and_(DeviceAssignment.account_id.in_(visible_ids or {-1}), DeviceAssignment.status == "active"))))
-    return list(db.scalars(statement).unique().all())
+    devices = list(db.scalars(statement).unique().all())
+    if user.role == UserRole.ADMIN:
+        return devices
+    visible_accounts = list_accounts(db, user)
+    visible_ids = {account.id for account in visible_accounts}
+    return [
+        device
+        for device in devices
+        if device.user_id == user.id
+        or any(assignment.account_id in visible_ids and _active_device_assignment(assignment) for assignment in device.assignments)
+    ]
 
 
 def update_device(db: Session, device_id: int, payload: DeviceUpdate, actor: User) -> Device:
@@ -350,6 +388,10 @@ def create_device_assignment(db: Session, payload: DeviceAssignmentCreate, actor
     device = db.get(Device, payload.device_id)
     if device is None:
         raise NotFoundError("Device not found")
+    if account.status != AccountStatus.ACTIVE or account.archived_at is not None:
+        raise ValidationError("Cannot assign a device to an inactive or archived account")
+    if device.status != DeviceStatus.ACTIVE or device.archived_at is not None:
+        raise ValidationError("Cannot assign an inactive or archived device")
     assignment = DeviceAssignment(**payload.model_dump())
     db.add(assignment)
     try:
@@ -360,6 +402,22 @@ def create_device_assignment(db: Session, payload: DeviceAssignmentCreate, actor
     _audit(db, actor, "bind", "device_assignment", assignment.id, after={"account_id": account.id, "device_id": device.id})
     db.commit()
     db.refresh(assignment)
+    return assignment
+
+
+def list_device_assignments(db: Session, account_id: int | None = None, device_id: int | None = None) -> list[DeviceAssignment]:
+    statement = select(DeviceAssignment).order_by(DeviceAssignment.id)
+    if account_id is not None:
+        statement = statement.where(DeviceAssignment.account_id == account_id)
+    if device_id is not None:
+        statement = statement.where(DeviceAssignment.device_id == device_id)
+    return list(db.scalars(statement).all())
+
+
+def get_device_assignment(db: Session, assignment_id: int) -> DeviceAssignment:
+    assignment = db.get(DeviceAssignment, assignment_id)
+    if assignment is None:
+        raise NotFoundError("Device assignment not found")
     return assignment
 
 
