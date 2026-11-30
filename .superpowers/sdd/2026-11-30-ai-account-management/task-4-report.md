@@ -156,3 +156,35 @@ npm --prefix apps/web run build
 
 - The final regression rerun was interrupted after the import correction, so the committed fix lacks a fresh post-correction green test result.
 - Existing documentation changes under `docs/` were left unstaged and excluded from the fix commit.
+
+## Final verification after import correction
+
+The corrected Task 4 regression command completed within the bounded execution window.
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest 'apps/api/tests/features/test_account_api.py::test_shared_state_is_persisted_and_owner_cannot_be_removed' 'apps/api/tests/features/test_account_api.py::test_future_assignments_require_owner_before_account_becomes_shared' 'apps/api/tests/features/test_account_api.py::test_employee_device_scope_uses_assignment_dates' 'apps/api/tests/features/test_account_api.py::test_inactive_entities_are_rejected_by_related_mutations' 'apps/api/tests/features/test_account_api.py::test_renewal_writes_separate_subscription_mutation_audit' 'apps/api/tests/features/test_account_api.py::test_admin_can_list_and_read_device_assignment_history' 'apps/api/tests/features/test_account_api.py::test_tool_name_update_returns_conflict_response' -q
+.......                                                                  [100%]
+7 passed, 1 warning in 21.69s
+```
+
+The complete API suite completed after two bounded polls.
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests -q
+...................................                                      [100%]
+35 passed, 1 warning in 75.09s (0:01:15)
+```
+
+The production web build completed successfully.
+
+```text
+npm --prefix apps/web run build
+vite v8.4.0 building client environment for production...
+✓ 27 modules transformed.
+dist/index.html                   0.40 kB │ gzip:  0.27 kB
+dist/assets/index-DBLK7_MB.css    0.42 kB │ gzip:  0.27 kB
+dist/assets/index-CzNQiKba.js   313.81 kB │ gzip: 99.36 kB
+✓ built in 232ms
+```
+
+No production-code changes were required after the import correction. The final verification update was committed separately, and the existing `docs/` changes remain unstaged.
