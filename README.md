@@ -1,4 +1,17 @@
-# AI Account Manager
+# AI 账号管理软件
+
+供约 20 人团队使用的内部 Web 应用。管理员可以从一个账号查到使用人、登录设备、套餐、续费和交接记录，也可以从员工反查其名下的账号。员工登录后可以查看自己的账号、确认使用情况和提交申请。
+
+[三格项目说明](docs/项目提交.md) · [演示录屏](docs/demo/演示.mp4) · [原始需求与增强理由](docs/process/requirements-review.md)
+
+![管理员查看费用、账号与风险](docs/demo/管理首页.png)
+
+### 开始使用
+
+- **在 Windows 上体验**，按下方 Windows demo with SQLite 的两个 PowerShell 命令块启动后端和前端。首次初始化会在本机终端显示随机演示密码。分别用管理员 `admin@example.com` 和员工 `lin@example.com` 登录，即可体验两个角色。
+- **在公司内网部署**，使用下方 Docker Compose 步骤。PostgreSQL 保存公司台账，后台服务每小时生成提醒。管理员通过终端初始化，再到「人员管理」添加成员。
+- **核对费用**，先在「账号台账」登记套餐和原币，再到「费用报表」看人民币月均预算。付款后登记续费，报表会另列付款月实付。历史外币付款缺少汇率时单独提示。
+- **办理离职**，在「任务中心」选择员工并发起离职，按账号处理回收、设备退出、共享改密和订阅移交。管理员在对应 AI 平台操作后回填处理结果。
 
 Internal web application for managing AI tool accounts, subscriptions, employees, devices, assignments, and lifecycle work. Store account identifiers and management metadata here. Keep provider passwords, verification codes, API keys, and payment card details in their designated systems.
 

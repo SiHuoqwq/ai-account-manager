@@ -87,11 +87,12 @@ def test_assignment_and_employee_scoped_visibility_preserve_complete_identifier(
     visible = employee.get("/api/accounts")
     assert visible.status_code == 200
     assert visible.json()[0]["identifier"] == "claude-team@example.com"
-    assert visible.json()[0]["active_user_ids"] == [employee_id, second_id]
+    assert visible.json()[0]["active_user_ids"] == [employee_id]
 
     all_accounts = admin.get("/api/accounts")
     assert all_accounts.status_code == 200
     assert all_accounts.json()[0]["identifier"] == "claude-team@example.com"
+    assert set(all_accounts.json()[0]["active_user_ids"]) == {employee_id, second_id}
 
     assert second.get("/api/accounts").json()[0]["identifier"] == "claude-team@example.com"
 
