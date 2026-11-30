@@ -1,0 +1,93 @@
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.base import shanghai_now
+from app.features.accounts.schemas import RenewalCreate, SubscriptionCreate, SubscriptionUpdate
+from app.features.accounts.service import ConflictError, NotFoundError, _account, _audit, list_accounts, visible_account
+from app.models import Renewal, Subscription, User, UserRole
+
+
+def create_subscription(db: Session, payload: SubscriptionCreate, actor: User) -> Subscription:
+    account = _account(db, payload.account_id)
+    subscription = Subscription(account=account, **payload.model_dump(exclude={"account_id"}))
+    db.add(subscription)
+    db.flush()
+    _audit(db, actor, "create", "subscription", subscription.id, after={"account_id": account.id, "amount": str(subscription.amount), "currency": subscription.currency})
+    db.commit()
+    db.refresh(subscription)
+    return subscription
+
+
+def list_subscriptions(db: Session, user: User, account_id: int | None = None) -> list[Subscription]:
+    statement = select(Subscription).where(Subscription.archived_at.is_(None)).order_by(Subscription.id)
+    if account_id is not None:
+        if user.role != UserRole.ADMIN:
+            visible_account(db, account_id, user)
+        statement = statement.where(Subscription.account_id == account_id)
+    elif user.role != UserRole.ADMIN:
+        visible_ids = [account.id for account in list_accounts(db, user)]
+        statement = statement.where(Subscription.account_id.in_(visible_ids or {-1}))
+    return list(db.scalars(statement).all())
+
+
+def update_subscription(db: Session, subscription_id: int, payload: SubscriptionUpdate, actor: User) -> Subscription:
+    subscription = db.get(Subscription, subscription_id)
+    if subscription is None:
+        raise NotFoundError("Subscription not found")
+    values = payload.model_dump(exclude_unset=True)
+    start_date = values.get("start_date", subscription.start_date)
+    next_renewal_date = values.get("next_renewal_date", subscription.next_renewal_date)
+    if next_renewal_date < start_date:
+        raise ConflictError("next_renewal_date must be on or after start_date")
+    before = {"status": subscription.status.value, "amount": str(subscription.amount), "next_renewal_date": str(subscription.next_renewal_date)}
+    for key, value in values.items():
+        setattr(subscription, key, value)
+    _audit(db, actor, "update", "subscription", subscription.id, before=before, after={"status": subscription.status.value, "amount": str(subscription.amount), "next_renewal_date": str(subscription.next_renewal_date)})
+    db.commit()
+    db.refresh(subscription)
+    return subscription
+
+
+def archive_subscription(db: Session, subscription_id: int, actor: User) -> Subscription:
+    subscription = db.get(Subscription, subscription_id)
+    if subscription is None:
+        raise NotFoundError("Subscription not found")
+    subscription.archived_at = shanghai_now()
+    subscription.status = "cancelled"
+    _audit(db, actor, "state_change", "subscription", subscription.id, after={"status": subscription.status.value, "archived_at": str(subscription.archived_at)})
+    db.commit()
+    db.refresh(subscription)
+    return subscription
+
+
+def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, actor: User) -> Renewal:
+    subscription = db.get(Subscription, subscription_id)
+    if subscription is None:
+        raise NotFoundError("Subscription not found")
+    if payload.next_renewal_date < payload.renewed_at.date():
+        raise ConflictError("next_renewal_date must be on or after renewed_at")
+    renewal = Renewal(subscription_id=subscription.id, account_id=subscription.account_id, created_by_user_id=actor.id, **payload.model_dump())
+    db.add(renewal)
+    subscription.next_renewal_date = payload.next_renewal_date
+    subscription.amount = payload.amount
+    subscription.currency = payload.currency
+    db.flush()
+    _audit(db, actor, "create", "renewal", renewal.id, after={"subscription_id": subscription.id, "amount": str(renewal.amount), "next_renewal_date": str(renewal.next_renewal_date)})
+    db.commit()
+    db.refresh(renewal)
+    return renewal
+
+
+def list_renewals(db: Session, user: User, subscription_id: int | None = None) -> list[Renewal]:
+    statement = select(Renewal).order_by(Renewal.id)
+    if subscription_id is not None:
+        subscription = db.get(Subscription, subscription_id)
+        if subscription is None:
+            raise NotFoundError("Subscription not found")
+        if user.role != UserRole.ADMIN:
+            visible_account(db, subscription.account_id, user)
+        statement = statement.where(Renewal.subscription_id == subscription_id)
+    elif user.role != UserRole.ADMIN:
+        visible_ids = [account.id for account in list_accounts(db, user)]
+        statement = statement.where(Renewal.account_id.in_(visible_ids or {-1}))
+    return list(db.scalars(statement).all())

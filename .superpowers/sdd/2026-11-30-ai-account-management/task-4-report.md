@@ -1,0 +1,90 @@
+# Task 4 report: Account, people, device, subscription, and assignment APIs
+
+## Status
+
+Implemented Task 4 and committed as `feat: add account and assignment APIs`.
+
+## Implementation
+
+- Added FastAPI feature modules for accounts, people, devices, subscriptions, assignments, device assignments, and renewal history.
+- Added Pydantic input and response schemas with date ordering, amount, enum, identifier, email, and owner validation.
+- Added administrator-only mutation routes using the existing `require_admin` dependency.
+- Added employee-scoped account queries based on active account assignments and Asia/Shanghai assignment dates.
+- Returned complete account identifiers only for administrators or employees with an active assignment to the account.
+- Kept registered name, opened-by user, and current responsible owner as separate API fields backed by the existing `Account.name`, `opened_by_user_id`, and `owner_user_id` columns.
+- Added scoped employee visibility for subscriptions, account assignments, and devices. Employees can see their own devices and devices attached to accounts currently assigned to them.
+- Added archive/state-change routes for accounts and subscriptions while retaining database rows.
+- Added audit events for creates, updates, bindings, unbindings, renewals, and state changes in the same database session transaction.
+- Added focused API coverage for account creation, assignment creation, employee and administrator visibility, assignment ending, renewal history, account filtering, device scope, owner enforcement, and subscription scope.
+
+## TDD evidence
+
+The initial focused run was executed before the Task 4 routes existed.
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/features/test_account_api.py apps/api/tests/features/test_scoped_visibility.py -v
+7 failed, 1 warning in 16.07s
+```
+
+The failures were route-missing failures beginning with `GET /api/people` returning 404 and the dependent test setup failing to find newly required API response fields.
+
+After the first implementation, the focused run reached 6 passing tests and one incorrect test expectation. The corrected test verified that the administrator creates the account while the selected employee remains the current owner.
+
+The final focused run after the implementation and test correction was:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/features/test_account_api.py apps/api/tests/features/test_scoped_visibility.py -v
+9 passed, 1 warning in 22.28s
+```
+
+## Verification
+
+The production web build completed successfully.
+
+```text
+npm --prefix apps/web run build
+vite v8.4.0 building client environment for production...
+✓ 27 modules transformed.
+dist/index.html                   0.40 kB │ gzip:  0.27 kB
+✓ built in 604ms
+```
+
+The complete API suite was started with the bundled runtime, reached 28 collected tests, and was interrupted before pytest printed a final result. The visible output showed the existing authentication tests and the first Task 4 tests passing through `test_assignment_end_requires_end_date_and_removes_employee_visibility`. No complete-suite pass claim is made.
+
+`git diff --check` completed without whitespace errors. Git emitted only the existing LF-to-CRLF normalization warnings for touched text files.
+
+## Changed files
+
+- `apps/api/app/main.py`
+- `apps/api/app/features/__init__.py`
+- `apps/api/app/features/accounts/__init__.py`
+- `apps/api/app/features/accounts/schemas.py`
+- `apps/api/app/features/accounts/service.py`
+- `apps/api/app/features/accounts/router.py`
+- `apps/api/app/features/people/__init__.py`
+- `apps/api/app/features/people/router.py`
+- `apps/api/app/features/devices/__init__.py`
+- `apps/api/app/features/devices/router.py`
+- `apps/api/app/features/subscriptions/__init__.py`
+- `apps/api/app/features/subscriptions/service.py`
+- `apps/api/app/features/subscriptions/router.py`
+- `apps/api/tests/features/test_account_api.py`
+- `apps/api/tests/features/test_scoped_visibility.py`
+- `.superpowers/sdd/2026-11-30-ai-account-management/task-4-report.md`
+
+## Self-review
+
+- Authorization is enforced in route dependencies and visibility queries rather than relying on frontend filtering.
+- Employee account detail lookup returns 404 for accounts outside the employee assignment scope.
+- Employee list responses cannot expose unassigned account identifiers, people records, or unrelated devices.
+- Shared-account assignment creation rejects a second active user when no responsible owner exists.
+- Assignment and subscription date validation runs through Pydantic before service mutation.
+- Account and subscription archive operations retain historical database rows.
+- Existing auth response and cookie routes remain registered through the existing auth router.
+- The report and commit scope exclude the pre-existing documentation edits under `docs/`.
+
+## Concerns
+
+- The complete API suite was interrupted before its final result, so the focused Task 4 suite and the pre-existing tests visible before interruption are the available API evidence for this commit.
+- The existing Starlette/httpx deprecation warning remains in the focused test output.
+- PostgreSQL and Docker integration were not run.

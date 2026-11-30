@@ -1,0 +1,380 @@
+from datetime import date
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.base import shanghai_now, shanghai_today
+from app.features.accounts.schemas import (
+    AccountCreate,
+    AccountUpdate,
+    AssignmentCreate,
+    AssignmentEnd,
+    DeviceAssignmentCreate,
+    DeviceCreate,
+    DeviceUpdate,
+    PersonCreate,
+    PersonUpdate,
+    ToolCreate,
+    ToolUpdate,
+)
+from app.models import Account, AccountAssignment, AccountStatus, AuditLog, Device, DeviceAssignment, DeviceStatus, Subscription, Tool, User, UserRole
+from app.auth.service import hash_password
+
+
+class ServiceError(Exception):
+    status_code = 400
+
+
+class NotFoundError(ServiceError):
+    status_code = 404
+
+
+class ConflictError(ServiceError):
+    status_code = 409
+
+
+class ValidationError(ServiceError):
+    status_code = 422
+
+
+def _audit(db: Session, actor: User, action: str, entity_type: str, entity_id: int | None, before: Any = None, after: Any = None) -> None:
+    db.add(
+        AuditLog(
+            actor_user_id=actor.id,
+            occurred_at=shanghai_now(),
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            before_data=before,
+            after_data=after,
+        )
+    )
+
+
+def _user(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if user is None:
+        raise NotFoundError("User not found")
+    return user
+
+
+def _tool(db: Session, tool_id: int) -> Tool:
+    tool = db.get(Tool, tool_id)
+    if tool is None:
+        raise NotFoundError("Tool not found")
+    return tool
+
+
+def _account(db: Session, account_id: int) -> Account:
+    account = db.scalar(
+        select(Account)
+        .where(Account.id == account_id)
+        .options(selectinload(Account.assignments), selectinload(Account.device_assignments), selectinload(Account.tool))
+    )
+    if account is None:
+        raise NotFoundError("Account not found")
+    return account
+
+
+def _active_assignment(assignment: AccountAssignment, check_date: date | None = None) -> bool:
+    return assignment.active_on(check_date or shanghai_today())
+
+
+def _active_device_assignment(assignment: DeviceAssignment, check_date: date | None = None) -> bool:
+    return assignment.active_on(check_date or shanghai_today())
+
+
+def account_snapshot(account: Account) -> dict[str, Any]:
+    return {
+        "id": account.id,
+        "tool_id": account.tool_id,
+        "registered_name": account.name,
+        "identifier": account.identifier,
+        "status": account.status.value,
+        "opened_by_user_id": account.opened_by_user_id,
+        "owner_user_id": account.owner_user_id,
+        "notes": account.notes,
+    }
+
+
+def serialize_account(account: Account, check_date: date | None = None) -> dict[str, Any]:
+    current_date = check_date or shanghai_today()
+    active_users = [assignment.user_id for assignment in account.assignments if _active_assignment(assignment, current_date)]
+    active_devices = [assignment.device_id for assignment in account.device_assignments if _active_device_assignment(assignment, current_date)]
+    return {
+        **account_snapshot(account),
+        "name": account.name,
+        "tool_name": account.tool.name,
+        "active_user_ids": active_users,
+        "active_device_ids": active_devices,
+        "archived_at": account.archived_at,
+    }
+
+
+def visible_account(db: Session, account_id: int, user: User) -> Account:
+    account = _account(db, account_id)
+    if user.role == UserRole.ADMIN:
+        return account
+    if account.status != AccountStatus.ACTIVE or not any(
+        assignment.user_id == user.id and _active_assignment(assignment) for assignment in account.assignments
+    ):
+        raise NotFoundError("Account not found")
+    return account
+
+
+def list_accounts(db: Session, user: User, tool_id: int | None = None, status: AccountStatus | None = None, owner_user_id: int | None = None, search: str | None = None) -> list[Account]:
+    statement = select(Account).options(selectinload(Account.assignments), selectinload(Account.device_assignments), selectinload(Account.tool)).order_by(Account.id)
+    if tool_id is not None:
+        statement = statement.where(Account.tool_id == tool_id)
+    if status is not None:
+        statement = statement.where(Account.status == status)
+    if owner_user_id is not None:
+        statement = statement.where(Account.owner_user_id == owner_user_id)
+    if search:
+        term = f"%{search}%"
+        statement = statement.where(or_(Account.name.ilike(term), Account.identifier.ilike(term)))
+    if user.role != UserRole.ADMIN:
+        statement = statement.where(Account.status == AccountStatus.ACTIVE).where(
+            Account.assignments.any(
+                and_(
+                    AccountAssignment.user_id == user.id,
+                    AccountAssignment.status == "active",
+                    AccountAssignment.start_date <= shanghai_today(),
+                    or_(AccountAssignment.end_date.is_(None), AccountAssignment.end_date >= shanghai_today()),
+                )
+            )
+        )
+    return list(db.scalars(statement).unique().all())
+
+
+def create_tool(db: Session, payload: ToolCreate, actor: User) -> Tool:
+    if db.scalar(select(Tool).where(Tool.name == payload.name)) is not None:
+        raise ConflictError("Tool name already exists")
+    tool = Tool(**payload.model_dump())
+    db.add(tool)
+    db.flush()
+    _audit(db, actor, "create", "tool", tool.id, after={"name": tool.name, "vendor": tool.vendor})
+    db.commit()
+    db.refresh(tool)
+    return tool
+
+
+def list_tools(db: Session) -> list[Tool]:
+    return list(db.scalars(select(Tool).where(Tool.archived_at.is_(None)).order_by(Tool.id)).all())
+
+
+def update_tool(db: Session, tool_id: int, payload: ToolUpdate, actor: User) -> Tool:
+    tool = _tool(db, tool_id)
+    before = {"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active}
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(tool, key, value)
+    _audit(db, actor, "update", "tool", tool.id, before=before, after={"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active})
+    db.commit()
+    db.refresh(tool)
+    return tool
+
+
+def create_person(db: Session, payload: PersonCreate, actor: User) -> User:
+    normalized_email = str(payload.email).lower()
+    if db.scalar(select(User).where(User.email == normalized_email)) is not None:
+        raise ConflictError("Email already exists")
+    values = payload.model_dump(exclude={"password"})
+    values["email"] = normalized_email
+    values["password_hash"] = hash_password(payload.password)
+    person = User(**values)
+    db.add(person)
+    db.flush()
+    _audit(db, actor, "create", "user", person.id, after={"email": person.email, "role": person.role.value})
+    db.commit()
+    db.refresh(person)
+    return person
+
+
+def list_people(db: Session) -> list[User]:
+    return list(db.scalars(select(User).order_by(User.id)).all())
+
+
+def update_person(db: Session, user_id: int, payload: PersonUpdate, actor: User) -> User:
+    person = _user(db, user_id)
+    before = {"is_active": person.is_active, "role": person.role.value, "name": person.name}
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(person, key, value)
+    _audit(db, actor, "update", "user", person.id, before=before, after={"is_active": person.is_active, "role": person.role.value, "name": person.name})
+    db.commit()
+    db.refresh(person)
+    return person
+
+
+def create_account(db: Session, payload: AccountCreate, actor: User) -> Account:
+    tool = _tool(db, payload.tool_id)
+    if payload.owner_user_id is not None:
+        _user(db, payload.owner_user_id)
+    account = Account(
+        tool=tool,
+        name=payload.registered_name,
+        identifier=payload.identifier,
+        status=payload.status,
+        owner_user_id=payload.owner_user_id,
+        opened_by_user_id=actor.id,
+        notes=payload.notes,
+    )
+    db.add(account)
+    db.flush()
+    _audit(db, actor, "create", "account", account.id, after=account_snapshot(account))
+    db.commit()
+    return _account(db, account.id)
+
+
+def update_account(db: Session, account_id: int, payload: AccountUpdate, actor: User) -> Account:
+    account = _account(db, account_id)
+    before = account_snapshot(account)
+    values = payload.model_dump(exclude_unset=True)
+    if "tool_id" in values:
+        account.tool_id = values.pop("tool_id")
+        _tool(db, account.tool_id)
+    if "registered_name" in values:
+        account.name = values.pop("registered_name")
+    if "owner_user_id" in values and values["owner_user_id"] is not None:
+        _user(db, values["owner_user_id"])
+    for key, value in values.items():
+        setattr(account, key, value)
+    _audit(db, actor, "update", "account", account.id, before=before, after=account_snapshot(account))
+    db.commit()
+    return _account(db, account.id)
+
+
+def archive_account(db: Session, account_id: int, actor: User) -> Account:
+    account = _account(db, account_id)
+    before = account_snapshot(account)
+    account.status = AccountStatus.ARCHIVED
+    account.archived_at = shanghai_now()
+    _audit(db, actor, "state_change", "account", account.id, before=before, after=account_snapshot(account))
+    db.commit()
+    return _account(db, account.id)
+
+
+def create_assignment(db: Session, payload: AssignmentCreate, actor: User) -> AccountAssignment:
+    account = _account(db, payload.account_id)
+    user = _user(db, payload.user_id)
+    if account.status != AccountStatus.ACTIVE:
+        raise ValidationError("Cannot assign an inactive or archived account")
+    if payload.status == "active" and account.owner_user_id is None:
+        existing_active = sum(_active_assignment(item) for item in account.assignments)
+        if existing_active >= 1:
+            raise ValidationError("Shared accounts require a responsible owner")
+    assignment = AccountAssignment(**payload.model_dump())
+    db.add(assignment)
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        raise ConflictError("Active account assignment already exists") from error
+    _audit(db, actor, "bind", "account_assignment", assignment.id, after={"account_id": account.id, "user_id": user.id, "start_date": str(assignment.start_date)})
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+def end_assignment(db: Session, assignment_id: int, payload: AssignmentEnd, actor: User) -> AccountAssignment:
+    assignment = db.get(AccountAssignment, assignment_id)
+    if assignment is None:
+        raise NotFoundError("Assignment not found")
+    if payload.end_date < assignment.start_date:
+        raise ValidationError("end_date must be on or after start_date")
+    before = {"status": assignment.status.value, "end_date": str(assignment.end_date) if assignment.end_date else None}
+    assignment.status = "ended"
+    assignment.end_date = payload.end_date
+    if payload.notes is not None:
+        assignment.notes = payload.notes
+    _audit(db, actor, "unbind", "account_assignment", assignment.id, before=before, after={"status": "ended", "end_date": str(assignment.end_date)})
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+def select_account_assignments(db: Session, user: User, account_id: int | None = None, user_id: int | None = None) -> list[AccountAssignment]:
+    statement = select(AccountAssignment).order_by(AccountAssignment.id)
+    if user.role != UserRole.ADMIN:
+        statement = statement.where(AccountAssignment.user_id == user.id)
+    elif user_id is not None:
+        statement = statement.where(AccountAssignment.user_id == user_id)
+    if account_id is not None:
+        if user.role != UserRole.ADMIN:
+            visible_account(db, account_id, user)
+        statement = statement.where(AccountAssignment.account_id == account_id)
+    return list(db.scalars(statement).all())
+
+
+def create_device(db: Session, payload: DeviceCreate, actor: User) -> Device:
+    if db.scalar(select(Device).where(Device.device_number == payload.device_number)) is not None:
+        raise ConflictError("Device number already exists")
+    if payload.user_id is not None:
+        _user(db, payload.user_id)
+    device = Device(**payload.model_dump())
+    db.add(device)
+    db.flush()
+    _audit(db, actor, "create", "device", device.id, after={"device_number": device.device_number, "user_id": device.user_id})
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+def list_devices(db: Session, user: User) -> list[Device]:
+    statement = select(Device).where(Device.archived_at.is_(None)).options(selectinload(Device.assignments)).order_by(Device.id)
+    if user.role != UserRole.ADMIN:
+        visible_accounts = list_accounts(db, user)
+        visible_ids = {account.id for account in visible_accounts}
+        statement = statement.where(or_(Device.user_id == user.id, Device.assignments.any(and_(DeviceAssignment.account_id.in_(visible_ids or {-1}), DeviceAssignment.status == "active"))))
+    return list(db.scalars(statement).unique().all())
+
+
+def update_device(db: Session, device_id: int, payload: DeviceUpdate, actor: User) -> Device:
+    device = db.get(Device, device_id)
+    if device is None:
+        raise NotFoundError("Device not found")
+    if payload.user_id is not None:
+        _user(db, payload.user_id)
+    before = {"name": device.name, "status": device.status.value, "user_id": device.user_id}
+    for key, value in payload.model_dump(exclude_unset=True).items():
+        setattr(device, key, value)
+    _audit(db, actor, "update", "device", device.id, before=before, after={"name": device.name, "status": device.status.value, "user_id": device.user_id})
+    db.commit()
+    db.refresh(device)
+    return device
+
+
+def create_device_assignment(db: Session, payload: DeviceAssignmentCreate, actor: User) -> DeviceAssignment:
+    account = _account(db, payload.account_id)
+    device = db.get(Device, payload.device_id)
+    if device is None:
+        raise NotFoundError("Device not found")
+    assignment = DeviceAssignment(**payload.model_dump())
+    db.add(assignment)
+    try:
+        db.flush()
+    except IntegrityError as error:
+        db.rollback()
+        raise ConflictError("Active device assignment already exists") from error
+    _audit(db, actor, "bind", "device_assignment", assignment.id, after={"account_id": account.id, "device_id": device.id})
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
+def end_device_assignment(db: Session, assignment_id: int, payload: AssignmentEnd, actor: User) -> DeviceAssignment:
+    assignment = db.get(DeviceAssignment, assignment_id)
+    if assignment is None:
+        raise NotFoundError("Device assignment not found")
+    if payload.end_date < assignment.start_date:
+        raise ValidationError("end_date must be on or after start_date")
+    before = {"status": assignment.status.value, "end_date": str(assignment.end_date) if assignment.end_date else None}
+    assignment.status = "ended"
+    assignment.end_date = payload.end_date
+    if payload.notes is not None:
+        assignment.notes = payload.notes
+    _audit(db, actor, "unbind", "device_assignment", assignment.id, before=before, after={"status": "ended", "end_date": str(assignment.end_date)})
+    db.commit()
+    db.refresh(assignment)
+    return assignment
