@@ -116,13 +116,13 @@
 
   Commit with `feat: add authentication and role authorization`.
 
-### Task 3: Core schema, migrations, and account relationships
+### Task 3: Core schema, migrations, persistent sessions, and account relationships
 
 **Files:**
 - Create: `apps/api/app/db/base.py`
 - Create: `apps/api/app/db/session.py`
 - Create: `apps/api/app/models/tool.py`
-- Create: `apps/api/app/models/user.py`
+- Modify: `apps/api/app/models/user.py`
 - Create: `apps/api/app/models/account.py`
 - Create: `apps/api/app/models/subscription.py`
 - Create: `apps/api/app/models/device.py`
@@ -132,6 +132,9 @@
 - Create: `apps/api/app/models/renewal.py`
 - Create: `apps/api/app/models/notification.py`
 - Create: `apps/api/app/models/audit.py`
+- Create: `apps/api/app/models/session.py`
+- Modify: `apps/api/app/auth/service.py`
+- Modify: `apps/api/app/auth/dependencies.py`
 - Create: `apps/api/alembic/versions/001_initial_schema.py`
 - Create: `apps/api/tests/models/test_relationships.py`
 
@@ -139,10 +142,11 @@
 - Produces SQLAlchemy models and Alembic migration for all entities in the design specification.
 - Produces active assignment queries for employee-scoped account visibility.
 - Produces archive and deactivate fields for important entities.
+- Connects authentication to the database User model and persistent session records.
 
 - [ ] **Step 1: Write failing relationship tests**
 
-  Cover one account assigned to multiple employees and devices, one employee assigned to multiple accounts, ended assignments being excluded, and renewal records preserving historical dates and amounts.
+  Cover one account assigned to multiple employees and devices, one employee assigned to multiple accounts, ended assignments being excluded, renewal records preserving historical dates and amounts, session records surviving service reload, and inactive users being rejected.
 
 - [ ] **Step 2: Run the tests to verify they fail**
 
@@ -150,7 +154,7 @@
 
 - [ ] **Step 3: Implement models and migration**
 
-  Define foreign keys, indexes, unique constraints, status values, timezone-aware timestamps, archived fields, and the initial Alembic migration.
+  Define foreign keys, indexes, unique constraints, status values, timezone-aware timestamps, archived fields, and the initial Alembic migration. Replace in-memory user and session lookup with database-backed records while preserving the existing auth endpoint contracts.
 
 - [ ] **Step 4: Run migration and tests**
 
