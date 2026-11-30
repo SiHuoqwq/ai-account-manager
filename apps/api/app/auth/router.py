@@ -1,20 +1,27 @@
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
 
 from app.auth.dependencies import require_admin, require_user
 from app.auth.schemas import LoginRequest, UserResponse
-from app.auth.service import authenticate, create_session
+from app.auth.service import authenticate, create_session, revoke_session
 from app.models.user import User
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=UserResponse)
-def login(payload: LoginRequest, response: Response) -> User:
+def login(payload: LoginRequest, request: Request, response: Response) -> User:
     user = authenticate(str(payload.email), payload.password)
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials")
-    response.set_cookie("session", create_session(user), httponly=True, secure=False, samesite="lax", max_age=28800)
+    response.set_cookie("session", create_session(user), httponly=True, secure=request.url.scheme == "https", samesite="lax", max_age=28800)
     return user
+
+
+@router.post("/logout", status_code=204)
+def logout(response: Response, session: str | None = Cookie(default=None)) -> None:
+    if session:
+        revoke_session(session)
+    response.delete_cookie("session")
 
 
 @router.get("/me", response_model=UserResponse)

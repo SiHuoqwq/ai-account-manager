@@ -108,11 +108,18 @@ def _bootstrap_records() -> list[dict]:
 
 
 def _ensure_bootstrap_users() -> None:
-    for record in _bootstrap_records():
-        try:
-            add_user(str(record["email"]), str(record["password"]), str(record["role"]), is_active=bool(record.get("is_active", True)))
-        except (KeyError, TypeError, ValueError) as error:
-            raise RuntimeError("BOOTSTRAP_USERS must contain email, password, and role") from error
+    records = _bootstrap_records()
+    if not records:
+        return
+    with SessionLocal.begin() as db:
+        if db.scalar(select(User.id).limit(1)) is not None:
+            return
+        for record in records:
+            try:
+                db.add(User(email=str(record["email"]).lower(), password_hash=hash_password(record["password"]),
+                            role=UserRole(record["role"]), is_active=bool(record.get("is_active", True))))
+            except (KeyError, TypeError, ValueError) as error:
+                raise RuntimeError("BOOTSTRAP_USERS must contain email, password, and role") from error
 
 
 USERS = _UserCompatibilityStore()
@@ -143,6 +150,13 @@ def authenticate(email: str, password: str) -> User | None:
 
 def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def revoke_session(token: str) -> None:
+    with SessionLocal.begin() as db:
+        session = db.scalar(select(SessionRecord).where(SessionRecord.token_hash == _token_hash(token)))
+        if session is not None and session.revoked_at is None:
+            session.revoked_at = shanghai_now()
 
 
 def create_session(user: User) -> str:
