@@ -80,3 +80,21 @@ def test_cost_report_preserves_original_amount_and_exposes_allocation_semantics(
     assert dashboard["monthly_cny_cost"] == "798.00"
     assert dashboard["allocated_employee_cost_cny"] == "720.00"
     assert dashboard["unallocated_cost_cny"] == "78.00"
+
+    paid = client.post(f"/api/subscriptions/{subscription.json()['id']}/renewals", json={"renewed_at": "2026-11-15T10:00:00+08:00", "amount": "1200", "currency": "USD", "next_renewal_date": "2027-11-15"})
+    assert paid.status_code == 201
+    assert client.patch(f"/api/subscriptions/{subscription.json()['id']}", json={"exchange_rate": "8", "exchange_rate_date": "2026-11-20"}).status_code == 200
+    report = client.get("/api/billing/cost-report?as_of=2026-11-30").json()
+    assert report["registered_monthly_payments_cny"] == "8640.00"
+    assert report["total_monthly_cny_cost"] == "878.00"
+    assert report["by_tool"][0]["tool_name"] == "Billing tool"
+    assert report["by_tool"][0]["monthly_cny_cost"] == "878.00"
+    assert {row["user_name"] for row in report["by_person"]} == {"admin@example.com", "employee@example.com"}
+    unknown = client.post("/api/subscriptions", json={"account_id": unassigned["id"], "plan_name": "Unknown rate", "billing_cycle": "monthly", "amount": "20", "currency": "GBP", "start_date": "2026-01-01", "next_renewal_date": "2027-01-01"}).json()
+    assert client.post(f"/api/subscriptions/{unknown['id']}/renewals", json={"renewed_at": "2026-11-20T10:00:00+08:00", "amount": "20", "currency": "GBP", "next_renewal_date": "2027-01-01"}).status_code == 201
+    report = client.get("/api/billing/cost-report?as_of=2026-11-30").json()
+    assert report["missing_exchange_rate_count"] == 1
+    assert report["missing_payment_exchange_rate_count"] == 1
+    assert report["registered_monthly_payments_cny"] == "8640.00"
+    assert report["registered_payments"][-1]["amount_cny"] is None
+    assert report["items"][-1]["monthly_cny_cost"] is None

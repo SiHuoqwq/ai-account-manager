@@ -7,8 +7,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.db.base import shanghai_today
-from app.models import Account, AccountAssignment, Subscription
+from app.db.base import as_shanghai, shanghai_today
+from app.models import Account, AccountAssignment, Renewal, Subscription
 from app.models.subscription import BillingCycle, SubscriptionStatus
 
 
@@ -52,7 +52,7 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
             select(Subscription)
             .where(Subscription.status == SubscriptionStatus.ACTIVE)
             .where(Subscription.archived_at.is_(None))
-            .options(selectinload(Subscription.account).selectinload(Account.assignments).selectinload(AccountAssignment.user))
+            .options(selectinload(Subscription.account).selectinload(Account.assignments).selectinload(AccountAssignment.user), selectinload(Subscription.account).selectinload(Account.tool))
             .order_by(Subscription.id)
         ).unique().all()
     )
@@ -60,6 +60,8 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
     total = Decimal("0.00")
     allocated_sum = unallocated_sum = Decimal("0.00")
     missing_rate_count = 0
+    by_person: dict[int, dict] = {}
+    by_tool: dict[int, dict] = {}
     for subscription in subscriptions:
         monthly_original = calculate_monthly_cost(subscription.amount, subscription.billing_cycle)
         rate_missing = subscription.currency.upper() != "CNY" and (subscription.exchange_rate is None or subscription.exchange_rate_date is None)
@@ -69,9 +71,10 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
         else:
             total += monthly_cny
         user_ids = _active_user_ids(subscription.account, check_date)
+        users = {a.user_id: a.user for a in subscription.account.assignments}
         cents, remainder = divmod(int(monthly_cny * 100), len(user_ids)) if user_ids and monthly_cny is not None else (0, 0)
         employee_allocations = [
-            {"user_id": user_id, "allocated_cost_cny": f"{Decimal(cents + (index < remainder)) / 100:.2f}"}
+            {"user_id": user_id, "user_name": users[user_id].name or users[user_id].email, "allocated_cost_cny": f"{Decimal(cents + (index < remainder)) / 100:.2f}"}
             for index, user_id in enumerate(user_ids) if monthly_cny is not None
         ]
         allocated_total = monthly_cny if user_ids else Decimal("0.00")
@@ -79,6 +82,18 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
         if monthly_cny is not None:
             allocated_sum += allocated_total
             unallocated_sum += unallocated
+        tool = subscription.account.tool
+        tool_total = by_tool.setdefault(tool.id, {"tool_id": tool.id, "tool_name": tool.name, "monthly_cny_cost": Decimal(0), "missing_exchange_rate_count": 0})
+        if monthly_cny is None:
+            tool_total["missing_exchange_rate_count"] += 1
+        else:
+            tool_total["monthly_cny_cost"] += monthly_cny
+        for user_id in user_ids:
+            person = by_person.setdefault(user_id, {"user_id": user_id, "user_name": users[user_id].name or users[user_id].email, "allocated_cost_cny": Decimal(0), "missing_exchange_rate_count": 0})
+            if monthly_cny is None:
+                person["missing_exchange_rate_count"] += 1
+        for allocation in employee_allocations:
+            by_person[allocation["user_id"]]["allocated_cost_cny"] += Decimal(allocation["allocated_cost_cny"])
         items.append(
             {
                 "subscription_id": subscription.id,
@@ -97,6 +112,24 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
                 "unallocated_cost_cny": f"{unallocated:.2f}" if monthly_cny is not None else None,
             }
         )
+    payments = []
+    payment_total = Decimal(0)
+    missing_payment_rates = 0
+    for renewal in db.scalars(select(Renewal).order_by(Renewal.renewed_at, Renewal.id)):
+        paid_on = as_shanghai(renewal.renewed_at).date()
+        if (paid_on.year, paid_on.month) != (check_date.year, check_date.month) or paid_on > check_date:
+            continue
+        known = renewal.currency.upper() == "CNY" or (renewal.exchange_rate is not None and renewal.exchange_rate_date is not None)
+        amount_cny = convert_to_cny(renewal.amount, renewal.currency, renewal.exchange_rate) if known else None
+        if amount_cny is None:
+            missing_payment_rates += 1
+        else:
+            payment_total += amount_cny
+        payments.append({"renewal_id": renewal.id, "subscription_id": renewal.subscription_id, "paid_on": paid_on, "original_amount": f"{renewal.amount:.2f}", "original_currency": renewal.currency, "amount_cny": f"{amount_cny:.2f}" if amount_cny is not None else None, "exchange_rate_date": renewal.exchange_rate_date})
+    for row in by_tool.values():
+        row["monthly_cny_cost"] = f'{row["monthly_cny_cost"]:.2f}'
+    for row in by_person.values():
+        row["allocated_cost_cny"] = f'{row["allocated_cost_cny"]:.2f}'
     return {
         "as_of": check_date,
         "reporting_currency": "CNY",
@@ -104,5 +137,10 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
         "allocated_employee_cost_cny": f"{allocated_sum:.2f}",
         "unallocated_cost_cny": f"{unallocated_sum:.2f}",
         "missing_exchange_rate_count": missing_rate_count,
+        "registered_monthly_payments_cny": f"{payment_total:.2f}",
+        "missing_payment_exchange_rate_count": missing_payment_rates,
+        "registered_payments": payments,
+        "by_person": list(by_person.values()),
+        "by_tool": list(by_tool.values()),
         "items": items,
     }

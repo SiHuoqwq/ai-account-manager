@@ -243,6 +243,8 @@ class RenewalCreate(BaseModel):
     renewed_at: datetime
     amount: Decimal = Field(ge=0, decimal_places=2)
     currency: str = Field(min_length=3, max_length=3)
+    exchange_rate: Decimal | None = Field(default=None, gt=0)
+    exchange_rate_date: date | None = None
     next_renewal_date: date
     notes: str | None = None
 
@@ -254,6 +256,8 @@ class RenewalResponse(BaseModel):
     renewed_at: datetime
     amount: Decimal
     currency: str
+    exchange_rate: Decimal | None = None
+    exchange_rate_date: date | None = None
     next_renewal_date: date
     notes: str | None
     created_by_user_id: int | None

@@ -4,6 +4,11 @@ import { useAuth } from "../auth/AuthProvider";
 type Dashboard = {
   account_count: number;
   monthly_cny_cost: string;
+  registered_monthly_payments_cny: string;
+  missing_payment_exchange_rate_count: number;
+  idle_subscriptions: Array<{ subscription_id: number }>;
+  by_person: Array<{ user_id: number; user_name: string; allocated_cost_cny: string; missing_exchange_rate_count: number }>;
+  by_tool: Array<{ tool_id: number; tool_name: string; monthly_cny_cost: string; missing_exchange_rate_count: number }>;
   allocated_employee_cost_cny: string;
   unallocated_cost_cny: string;
   missing_exchange_rate_count: number;
@@ -22,21 +27,21 @@ export function DashboardPage() {
   const [generationStatus, setGenerationStatus] = useState("");
 
   async function generateAlerts() {
-    setGenerationStatus("Generating reminders…");
+    setGenerationStatus("正在生成提醒…");
     try {
       const response = await fetch("/api/alerts/generate", { method: "POST", credentials: "include" });
-      if (!response.ok) throw new Error("Unable to generate reminders");
+      if (!response.ok) throw new Error("无法生成提醒");
       const result = await response.json() as { notifications: unknown[] };
-      setGenerationStatus(`${result.notifications.length} new notifications`);
+      setGenerationStatus(`已生成 ${result.notifications.length} 条新通知`);
     } catch {
-      setGenerationStatus("Unable to generate reminders");
+      setGenerationStatus("无法生成提醒");
     }
   }
 
   useEffect(() => {
     fetch("/api/dashboard", { credentials: "include" })
       .then((response) => {
-        if (!response.ok) throw new Error("Unable to load dashboard");
+        if (!response.ok) throw new Error("无法加载管理首页");
         return response.json() as Promise<Dashboard>;
       })
       .then(setDashboard)
@@ -44,32 +49,38 @@ export function DashboardPage() {
   }, []);
 
   if (error) return <main style={{ padding: 32, color: "#ffb4a2", background: "#0b1518", minHeight: "100vh" }}>{error}</main>;
-  if (!dashboard) return <main style={{ padding: 32, color: "#b8ccd0", background: "#0b1518", minHeight: "100vh" }}>Loading dashboard...</main>;
+  if (!dashboard) return <main style={{ padding: 32, color: "#b8ccd0", background: "#0b1518", minHeight: "100vh" }}>正在加载管理首页…</main>;
 
   return (
     <main style={{ minHeight: "100vh", padding: "48px 6vw", background: "#0b1518", color: "#e4f1f2", fontFamily: "'IBM Plex Mono', monospace" }}>
       <header style={{ display: "flex", justifyContent: "space-between", alignItems: "end", gap: 24, marginBottom: 36 }}>
         <div>
-          <p style={{ color: "#8bd3c7", letterSpacing: "0.16em", fontSize: 12, margin: 0 }}>AI ACCOUNT CONTROL</p>
-          <h1 style={{ fontFamily: "'Bricolage Grotesque', sans-serif", fontSize: "clamp(2.2rem, 5vw, 4.5rem)", lineHeight: 0.95, margin: "12px 0 0", maxWidth: 640 }}>Administrator dashboard</h1>
+          <p style={{ color: "#8bd3c7", letterSpacing: "0.16em", fontSize: 12, margin: 0 }}>AI 账号管理</p>
+          <h1 style={{ fontFamily: "'Bricolage Grotesque', sans-serif", fontSize: "clamp(2.2rem, 5vw, 4.5rem)", lineHeight: 0.95, margin: "12px 0 0", maxWidth: 640 }}>管理首页</h1>
         </div>
-        <a href="/billing" style={{ color: "#0b1518", background: "#8bd3c7", borderRadius: 999, padding: "12px 18px", textDecoration: "none", fontWeight: 700, whiteSpace: "nowrap" }}>Open cost report ↗</a>
+        <a href="/billing" style={{ color: "#0b1518", background: "#8bd3c7", borderRadius: 999, padding: "12px 18px", textDecoration: "none", fontWeight: 700, whiteSpace: "nowrap" }}>查看费用报表 ↗</a>
       </header>
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 14, marginBottom: 14 }}>
-        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>ACTIVE ACCOUNTS</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.account_count}</strong></div>
-        <div style={{ ...cardStyle, background: "#8bd3c7", color: "#0b1518" }}><span style={{ fontSize: 12 }}>MONTHLY CNY COST</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>¥{dashboard.monthly_cny_cost}</strong></div>
-        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>RENEWAL QUEUE</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.renewal_queue.length}</strong></div>
-        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>OFFBOARDING RISKS</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.offboarding_risks.length}</strong></div>
+        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>有效账号</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.account_count}</strong></div>
+        <div style={{ ...cardStyle, background: "#8bd3c7", color: "#0b1518" }}><span style={{ fontSize: 12 }}>月均预算（人民币）</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>¥{dashboard.monthly_cny_cost}</strong></div>
+        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>即将续费</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.renewal_queue.length}</strong></div>
+        <div style={cardStyle}><span style={{ color: "#8da8ae", fontSize: 12 }}>离职风险</span><strong style={{ display: "block", fontSize: 34, marginTop: 12 }}>{dashboard.offboarding_risks.length}</strong></div>
       </section>
-      <p>Allocated employee cost ¥{dashboard.allocated_employee_cost_cny} · Unallocated cost ¥{dashboard.unallocated_cost_cny}</p>
-      {dashboard.missing_exchange_rate_count > 0 && <p role="status">{dashboard.missing_exchange_rate_count} subscriptions need exchange rate information. The CNY total includes priced subscriptions only.</p>}
+      <p>当月登记实付 ¥{dashboard.registered_monthly_payments_cny} {dashboard.missing_payment_exchange_rate_count > 0 && `（${dashboard.missing_payment_exchange_rate_count} 笔缺少汇率）`}</p>
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
-        <Panel title="Renewal queue"><List empty="No renewal reminders.">{dashboard.renewal_queue.map((item) => <li key={item.subscription_id}>Subscription #{item.subscription_id}<small>{item.days_until_renewal} days · {item.next_renewal_date}</small></li>)}</List></Panel>
-        <Panel title="Needs attention"><List empty="No open alerts.">{dashboard.missing_owners.map((item) => <li key={item.account_id}>Missing owner · {item.registered_name}<small>Account #{item.account_id}</small></li>)}{dashboard.inactive_subscriptions.map((item) => <li key={item.subscription_id}>Inactive subscription<small>Subscription #{item.subscription_id}</small></li>)}</List></Panel>
-        <Panel title="Duplicate candidates"><List empty="No duplicate candidates.">{dashboard.duplicate_candidates.map((item, index) => <li key={index}>{item.plan_name}<small>Subscriptions #{item.subscription_ids.join(" / ")}</small></li>)}</List></Panel>
-        <Panel title="Offboarding risks"><List empty="No offboarding risks.">{dashboard.offboarding_risks.map((item) => <li key={item.assignment_id}>Account #{item.account_id} · User #{item.user_id}</li>)}</List></Panel>
+        <Panel title="按人员分摊"><List empty="暂无人员分摊">{dashboard.by_person.map((item) => <li key={item.user_id}>{item.user_name} · ¥{item.allocated_cost_cny}{item.missing_exchange_rate_count > 0 && "（部分汇率待补）"}</li>)}</List></Panel>
+        <Panel title="按工具月均成本"><List empty="暂无工具费用">{dashboard.by_tool.map((item) => <li key={item.tool_id}>{item.tool_name} · ¥{item.monthly_cny_cost}{item.missing_exchange_rate_count > 0 && "（部分汇率待补）"}</li>)}</List></Panel>
+        <Panel title="闲置付费订阅"><List empty="暂无闲置订阅">{dashboard.idle_subscriptions.map((item) => <li key={item.subscription_id}>订阅 #{item.subscription_id} · 无有效使用人</li>)}</List></Panel>
       </section>
-      <p><button onClick={generateAlerts}>Generate today's notifications</button> <a href="/notifications" style={{ color: "#8bd3c7" }}>View notifications</a> <span role="status">{generationStatus}</span></p>
+      <p>人员分摊成本 ¥{dashboard.allocated_employee_cost_cny} · 未分配成本 ¥{dashboard.unallocated_cost_cny}</p>
+      {dashboard.missing_exchange_rate_count > 0 && <p role="status">{dashboard.missing_exchange_rate_count} 个订阅缺少汇率，当前总额仅包含已知金额。</p>}
+      <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
+        <Panel title="续费提醒"><List empty="暂无续费提醒">{dashboard.renewal_queue.map((item) => <li key={item.subscription_id}>订阅 #{item.subscription_id}<small>{item.days_until_renewal} 天 · {item.next_renewal_date}</small></li>)}</List></Panel>
+        <Panel title="待核实与无负责人"><List empty="暂无待核实事项">{dashboard.missing_owners.map((item) => <li key={item.account_id}>无负责人 · {item.registered_name}<small>账号 #{item.account_id}</small></li>)}{dashboard.inactive_subscriptions.map((item) => <li key={item.subscription_id}>超过 60 天未确认<small>订阅 #{item.subscription_id}</small></li>)}</List></Panel>
+        <Panel title="疑似重复购买"><List empty="暂无疑似重复购买">{dashboard.duplicate_candidates.map((item, index) => <li key={index}>{item.plan_name}<small>订阅 #{item.subscription_ids.join(" / ")}</small></li>)}</List></Panel>
+        <Panel title="离职风险"><List empty="暂无离职风险">{dashboard.offboarding_risks.map((item) => <li key={item.assignment_id}>账号 #{item.account_id} · 人员 #{item.user_id}</li>)}</List></Panel>
+      </section>
+      <p><button onClick={generateAlerts}>生成今日提醒</button> <a href="/notifications" style={{ color: "#8bd3c7" }}>查看通知</a> <span role="status">{generationStatus}</span></p>
     </main>
   );
 }
@@ -84,9 +95,9 @@ export function NotificationsPage() {
       .then(setNotifications).catch(() => setError(true));
   }, []);
   return <main style={{ padding: "48px 6vw", minHeight: "100vh", background: "#0b1518", color: "#e4f1f2" }}>
-    {user?.role === "admin" && <a href="/" style={{ color: "#8bd3c7" }}>← Dashboard</a>}
-    <h1>Notifications</h1>
-    {error ? <p role="alert">Unable to load notifications.</p> : notifications === null ? <p>Loading…</p> : <List empty="No notifications.">{notifications.map((item) => <li key={item.id}>{item.notification_type.replace(/_/g, " ")} · {item.entity_type} #{item.entity_id} · {item.trigger_date} · {item.status}</li>)}</List>}
+    {user?.role === "admin" && <a href="/" style={{ color: "#8bd3c7" }}>← 管理首页</a>}
+    <h1>通知中心</h1>
+    {error ? <p role="alert">无法加载通知</p> : notifications === null ? <p>正在加载…</p> : <List empty="暂无通知">{notifications.map((item) => <li key={item.id}>{item.notification_type.replace(/_/g, " ")} · {item.entity_type} #{item.entity_id} · {item.trigger_date} · {item.status}</li>)}</List>}
   </main>;
 }
 

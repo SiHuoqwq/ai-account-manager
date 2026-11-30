@@ -15,6 +15,8 @@ Db = Annotated[Session, Depends(get_db)]
 
 @router.get("/dashboard")
 def dashboard(db: Db, as_of: date | None = None, user: User = Depends(require_admin)):
+    if as_of is None:
+        service.generate_alerts(db, user)
     return service.dashboard_data(db, as_of)
 
 
@@ -25,4 +27,5 @@ def generate_alerts(db: Db, as_of: date | None = None, user: User = Depends(requ
 
 @router.get("/notifications")
 def notifications(db: Db, user: User = Depends(require_user)):
+    service.generate_alerts(db, user)
     return service.list_notifications(db, user)

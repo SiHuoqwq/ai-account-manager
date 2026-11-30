@@ -89,7 +89,14 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
     if payload.next_renewal_date < payload.renewed_at.date():
         raise ConflictError("next_renewal_date must be on or after renewed_at")
     before = billing_snapshot(subscription)
-    renewal = Renewal(subscription_id=subscription.id, account_id=subscription.account_id, created_by_user_id=actor.id, **payload.model_dump())
+    values = payload.model_dump()
+    if payload.currency.upper() == "CNY":
+        values["exchange_rate"] = None
+        values["exchange_rate_date"] = None
+    elif payload.currency.upper() == subscription.currency.upper() and payload.exchange_rate is None and payload.exchange_rate_date is None:
+        values["exchange_rate"] = subscription.exchange_rate
+        values["exchange_rate_date"] = subscription.exchange_rate_date
+    renewal = Renewal(subscription_id=subscription.id, account_id=subscription.account_id, created_by_user_id=actor.id, **values)
     db.add(renewal)
     subscription.next_renewal_date = payload.next_renewal_date
     subscription.amount = payload.amount
@@ -97,6 +104,9 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
         subscription.exchange_rate = None
         subscription.exchange_rate_date = None
     subscription.currency = payload.currency
+    if renewal.exchange_rate is not None and renewal.exchange_rate_date is not None:
+        subscription.exchange_rate = renewal.exchange_rate
+        subscription.exchange_rate_date = renewal.exchange_rate_date
     db.flush()
     _audit(
         db,

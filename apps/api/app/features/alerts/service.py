@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.base import as_shanghai, shanghai_now, shanghai_today
-from app.features.billing.calculation import build_cost_report
+from app.features.billing.calculation import _active_user_ids, build_cost_report
 from app.models import Account, AccountAssignment, AccountStatus, AuditLog, AssignmentStatus, Notification, Subscription, User, UserRole
 from app.models.subscription import SubscriptionStatus
 
@@ -37,7 +37,7 @@ def _already_created(db: Session, notification_type: str, target_user_id: int, e
     ) is not None
 
 
-def _add_notification(db: Session, actor: User, items: list[dict[str, Any]], notification_type: str, entity_type: str, entity_id: int, trigger_date: date, recipients: list[int]) -> None:
+def _add_notification(db: Session, actor: User | None, items: list[dict[str, Any]], notification_type: str, entity_type: str, entity_id: int, trigger_date: date, recipients: list[int]) -> None:
     for target_user_id in recipients:
         if _already_created(db, notification_type, target_user_id, entity_type, entity_id, trigger_date):
             continue
@@ -59,7 +59,7 @@ def _add_notification(db: Session, actor: User, items: list[dict[str, Any]], not
             continue
         db.add(
             AuditLog(
-                actor_user_id=actor.id,
+                actor_user_id=actor.id if actor else None,
                 occurred_at=shanghai_now(),
                 action="create",
                 entity_type="notification",
@@ -100,9 +100,14 @@ def inactive_subscription_ids(db: Session, as_of: date) -> list[int]:
             if assignment.active_on(as_of) and assignment.last_confirmed_at is not None
         ]
         last_activity = max(confirmations, default=min(as_shanghai(subscription.created_at).date(), subscription.start_date))
-        if last_activity <= cutoff:
+        if subscription.amount > 0 and _active_user_ids(subscription.account, as_of) and last_activity <= cutoff:
             result.append(subscription.id)
     return result
+
+
+def idle_subscription_ids(db: Session, as_of: date) -> list[int]:
+    return [subscription.id for subscription in _subscriptions(db)
+            if subscription.amount > 0 and not _active_user_ids(subscription.account, as_of)]
 
 
 def missing_owner_accounts(db: Session) -> list[Account]:
@@ -143,13 +148,19 @@ def offboarding_risks(db: Session, as_of: date) -> list[dict[str, Any]]:
     ]
 
 
-def generate_alerts(db: Session, actor: User, as_of: date | None = None) -> list[dict[str, Any]]:
+def generate_alerts(db: Session, actor: User | None, as_of: date | None = None) -> list[dict[str, Any]]:
     trigger_date = as_of or shanghai_today()
     items: list[dict[str, Any]] = []
     for subscription in _subscriptions(db):
         days = (subscription.next_renewal_date - trigger_date).days
-        if days in {30, 14, 3}:
-            _add_notification(db, actor, items, f"renewal_{days}_day", "subscription", subscription.id, trigger_date, _recipients(db, subscription.account))
+        if 0 <= days <= 30:
+            for threshold in (30, 14, 3):
+                if days <= threshold:
+                    scheduled_date = subscription.next_renewal_date - timedelta(days=threshold)
+                    _add_notification(db, actor, items, f"renewal_{threshold}_day", "subscription", subscription.id, scheduled_date, _recipients(db, subscription.account))
+    for subscription_id in idle_subscription_ids(db, trigger_date):
+        subscription = db.get(Subscription, subscription_id)
+        _add_notification(db, actor, items, "idle_subscription", "subscription", subscription_id, trigger_date, _recipients(db, subscription.account))
     for subscription_id in inactive_subscription_ids(db, trigger_date):
         subscription = db.get(Subscription, subscription_id)
         if subscription:
@@ -183,6 +194,11 @@ def dashboard_data(db: Session, as_of: date | None = None) -> dict[str, Any]:
         "allocated_employee_cost_cny": report["allocated_employee_cost_cny"],
         "unallocated_cost_cny": report["unallocated_cost_cny"],
         "missing_exchange_rate_count": report["missing_exchange_rate_count"],
+        "registered_monthly_payments_cny": report["registered_monthly_payments_cny"],
+        "missing_payment_exchange_rate_count": report["missing_payment_exchange_rate_count"],
+        "by_person": report["by_person"],
+        "by_tool": report["by_tool"],
+        "idle_subscriptions": [{"subscription_id": item} for item in idle_subscription_ids(db, check_date)],
         "renewal_queue": renewal_queue(db, check_date),
         "inactive_subscriptions": [{"subscription_id": subscription_id} for subscription_id in inactive],
         "missing_owners": [{"account_id": account.id, "registered_name": account.name} for account in missing],
