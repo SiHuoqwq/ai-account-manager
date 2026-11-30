@@ -14,7 +14,7 @@ type CostItem = {
   employee_allocations: Array<{ user_id: number; allocated_cost_cny: string }>;
 };
 
-type CostReport = { reporting_currency: string; total_monthly_cny_cost: string; allocated_employee_cost_cny: string; unallocated_cost_cny: string; missing_exchange_rate_count: number; registered_monthly_payments_cny: string; missing_payment_exchange_rate_count: number; by_person: Array<{ user_id: number; user_name: string; allocated_cost_cny: string; missing_exchange_rate_count: number }>; by_tool: Array<{ tool_id: number; tool_name: string; monthly_cny_cost: string; missing_exchange_rate_count: number }>; registered_payments: Array<{ renewal_id: number; paid_on: string; original_amount: string; original_currency: string; amount_cny: string | null; exchange_rate_date: string | null }>; items: CostItem[] };
+type CostReport = { reporting_currency: string; total_monthly_cny_cost: string; allocated_employee_cost_cny: string; unallocated_cost_cny: string; missing_exchange_rate_count: number; registered_monthly_payments_cny: string; missing_payment_exchange_rate_count: number; by_person: Array<{ user_id: number; user_name: string; allocated_cost_cny: string; missing_exchange_rate_count: number }>; by_tool: Array<{ tool_id: number; tool_name: string; monthly_cny_cost: string; missing_exchange_rate_count: number }>; registered_payments: Array<{ renewal_id: number; paid_on: string; original_amount: string; original_currency: string; amount_cny: string | null; employee_allocations: Array<{ user_name: string; allocated_cost_cny: string }>; unallocated_cost_cny: string | null; exchange_rate: string | null; exchange_rate_date: string | null }>; items: CostItem[] };
 
 const cny = (value: string | null) => value === null ? "汇率待补" : `¥${value}`;
 
@@ -47,7 +47,7 @@ export function CostReportPage() {
     <p style={{ color: "#8da8ae", fontSize: 12, marginTop: 18 }}>公司总额按有效订阅计一次，人员费用按有效使用人平均分摊，无有效使用人的成本列为未分配。</p>
     <h2>当月登记实付 ¥{report.registered_monthly_payments_cny}</h2>
     {report.missing_payment_exchange_rate_count > 0 && <p>{report.missing_payment_exchange_rate_count} 笔付款缺少汇率，待核对。</p>}
-    <ul>{report.registered_payments.map((item) => <li key={item.renewal_id}>{item.paid_on} · {item.original_amount} {item.original_currency} · {cny(item.amount_cny)} · 汇率日期 {item.exchange_rate_date ?? "—"}</li>)}</ul>
+    <ul>{report.registered_payments.map((item) => <li key={item.renewal_id}>{item.paid_on} · {item.original_amount} {item.original_currency} · {cny(item.amount_cny)} · 汇率 {item.exchange_rate ?? "—"}（{item.exchange_rate_date ?? "—"}） · 付款日分摊 {item.employee_allocations.map(a => `${a.user_name} ¥${a.allocated_cost_cny}`).join("、") || "—"} · 未分配 {cny(item.unallocated_cost_cny)}</li>)}</ul>
     <h2>按人员分摊</h2><ul>{report.by_person.map((row) => <li key={row.user_id}>{row.user_name} · ¥{row.allocated_cost_cny}{row.missing_exchange_rate_count > 0 && "（部分汇率待补）"}</li>)}</ul>
     <h2>按工具月均成本</h2><ul>{report.by_tool.map((row) => <li key={row.tool_id}>{row.tool_name} · ¥{row.monthly_cny_cost}{row.missing_exchange_rate_count > 0 && "（部分汇率待补）"}</li>)}</ul>
   </main>;

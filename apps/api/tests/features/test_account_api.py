@@ -160,7 +160,7 @@ def test_renewal_history_and_account_filtering() -> None:
     renewal = admin.post(
         f"/api/subscriptions/{subscription.json()['id']}/renewals",
         json={
-            "renewed_at": "2026-01-01T09:30:00+08:00",
+            "renewed_at": "2025-12-31T16:30:00Z",
             "amount": "1200.00",
             "currency": "CNY",
             "next_renewal_date": "2027-01-01",
@@ -168,6 +168,8 @@ def test_renewal_history_and_account_filtering() -> None:
     )
     assert renewal.status_code == 201
     assert renewal.json()["next_renewal_date"] == "2027-01-01"
+    assert admin.get("/api/billing/cost-report?as_of=2026-01-10").json()["registered_monthly_payments_cny"] == "1200.00"
+    assert admin.get("/api/billing/cost-report?as_of=2025-12-31").json()["registered_monthly_payments_cny"] == "0.00"
 
     filtered = admin.get(f"/api/accounts?tool_id={tool['id']}&search=Second")
     assert filtered.status_code == 200

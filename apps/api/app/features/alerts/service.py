@@ -2,14 +2,16 @@ from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
 from typing import Any
+from decimal import Decimal
+import unicodedata
 
-from sqlalchemy import select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.base import as_shanghai, shanghai_now, shanghai_today
 from app.features.billing.calculation import _active_user_ids, build_cost_report
-from app.models import Account, AccountAssignment, AccountStatus, AuditLog, AssignmentStatus, Notification, Subscription, User, UserRole
+from app.models import Account, AccountAssignment, AccountStatus, AuditLog, AssignmentStatus, LifecycleTask, Notification, Subscription, User, UserRole
 from app.models.subscription import SubscriptionStatus
 
 
@@ -70,11 +72,11 @@ def _add_notification(db: Session, actor: User | None, items: list[dict[str, Any
         items.append({"id": notification.id, "notification_type": notification_type, "target_user_id": target_user_id, "entity_type": entity_type, "entity_id": entity_id, "trigger_date": trigger_date})
 
 
-def _subscriptions(db: Session) -> list[Subscription]:
+def _subscriptions(db: Session, as_of: date) -> list[Subscription]:
     return list(
         db.scalars(
             select(Subscription)
-            .where(Subscription.status == SubscriptionStatus.ACTIVE, Subscription.archived_at.is_(None))
+            .where(Subscription.status == SubscriptionStatus.ACTIVE, Subscription.archived_at.is_(None), Subscription.start_date <= as_of)
             .options(selectinload(Subscription.account).selectinload(Account.assignments), selectinload(Subscription.account).selectinload(Account.device_assignments), selectinload(Subscription.account).selectinload(Account.tool))
             .order_by(Subscription.id)
         ).unique().all()
@@ -83,7 +85,7 @@ def _subscriptions(db: Session) -> list[Subscription]:
 
 def renewal_queue(db: Session, as_of: date) -> list[dict[str, Any]]:
     result = []
-    for subscription in _subscriptions(db):
+    for subscription in _subscriptions(db, as_of):
         days = (subscription.next_renewal_date - as_of).days
         if 0 <= days <= 30:
             result.append({"subscription_id": subscription.id, "account_id": subscription.account_id, "next_renewal_date": subscription.next_renewal_date, "days_until_renewal": days})
@@ -93,20 +95,35 @@ def renewal_queue(db: Session, as_of: date) -> list[dict[str, Any]]:
 def inactive_subscription_ids(db: Session, as_of: date) -> list[int]:
     cutoff = as_of - timedelta(days=60)
     result = []
-    for subscription in _subscriptions(db):
+    end = as_shanghai(datetime.combine(as_of + timedelta(days=1), time.min))
+    confirmed = dict(db.execute(select(AuditLog.entity_id, func.max(AuditLog.occurred_at))
+        .where(AuditLog.entity_type == "subscription", AuditLog.action == "confirm_use", AuditLog.occurred_at < end)
+        .group_by(AuditLog.entity_id)).all())
+    onboarding = db.scalars(select(LifecycleTask).where(
+        LifecycleTask.action == "confirm", LifecycleTask.completed_at < end,
+        LifecycleTask.completed_by_user_id == LifecycleTask.user_id))
+    confirmed_accounts = {}
+    for task in onboarding:
+        key = (task.account_id, task.user_id)
+        confirmed_accounts[key] = max(confirmed_accounts.get(key, date.min), as_shanghai(task.completed_at).date())
+    for subscription in _subscriptions(db, as_of):
         confirmations = [
             as_shanghai(assignment.last_confirmed_at).date()
             for assignment in subscription.account.device_assignments
             if assignment.active_on(as_of) and assignment.last_confirmed_at is not None
         ]
-        last_activity = max(confirmations, default=min(as_shanghai(subscription.created_at).date(), subscription.start_date))
-        if subscription.amount > 0 and _active_user_ids(subscription.account, as_of) and last_activity <= cutoff:
+        users = _active_user_ids(subscription.account, as_of)
+        confirmations.extend(confirmed_accounts.get((subscription.account_id, uid), date.min) for uid in users)
+        if subscription.id in confirmed:
+            confirmations.append(as_shanghai(confirmed[subscription.id]).date())
+        last_activity = max([subscription.start_date, *(day for day in confirmations if day <= as_of)])
+        if subscription.amount > 0 and users and last_activity < cutoff:
             result.append(subscription.id)
     return result
 
 
 def idle_subscription_ids(db: Session, as_of: date) -> list[int]:
-    return [subscription.id for subscription in _subscriptions(db)
+    return [subscription.id for subscription in _subscriptions(db, as_of)
             if subscription.amount > 0 and not _active_user_ids(subscription.account, as_of)]
 
 
@@ -114,16 +131,28 @@ def missing_owner_accounts(db: Session) -> list[Account]:
     return list(db.scalars(select(Account).where(Account.status == AccountStatus.ACTIVE, Account.archived_at.is_(None), Account.owner_user_id.is_(None)).order_by(Account.id)).all())
 
 
+def _plan_key(name: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFKC", name).casefold() if ch.isalnum())
+
+
 def duplicate_candidates(db: Session, as_of: date) -> list[dict[str, Any]]:
-    subscriptions = _subscriptions(db)
+    subscriptions = _subscriptions(db, as_of)
+    reviewed_pairs = {
+        (entry.entity_id, entry.after_data["other_subscription_id"])
+        for entry in db.scalars(select(AuditLog).where(
+            AuditLog.action == "review_duplicate", AuditLog.entity_type == "subscription"))
+        if entry.after_data and as_shanghai(entry.occurred_at).date() <= as_of
+    }
     candidates = []
     for index, first in enumerate(subscriptions):
-        if first.start_date > as_of or first.next_renewal_date < as_of:
+        if first.amount <= 0 or first.next_renewal_date < as_of:
             continue
         for second in subscriptions[index + 1 :]:
-            if second.start_date > as_of or second.next_renewal_date < as_of:
+            if second.amount <= 0 or second.next_renewal_date < as_of:
                 continue
-            if first.account_id == second.account_id or first.account.tool_id != second.account.tool_id or first.plan_name.strip().casefold() != second.plan_name.strip().casefold():
+            if (first.id, second.id) in reviewed_pairs:
+                continue
+            if first.account_id == second.account_id or first.account.tool_id != second.account.tool_id or _plan_key(first.plan_name) != _plan_key(second.plan_name):
                 continue
             if first.account.owner_user_id is None or first.account.owner_user_id != second.account.owner_user_id:
                 continue
@@ -141,23 +170,34 @@ def offboarding_risks(db: Session, as_of: date) -> list[dict[str, Any]]:
             .options(selectinload(AccountAssignment.account), selectinload(AccountAssignment.user))
         ).unique().all()
     )
-    return [
+    risks = [
         {"assignment_id": assignment.id, "account_id": assignment.account_id, "user_id": assignment.user_id}
         for assignment in assignments
         if _active_assignment(assignment, as_of) and (not assignment.user.is_active or (assignment.user.left_on is not None and assignment.user.left_on <= as_of))
     ]
+    tasks = db.scalars(select(LifecycleTask).where(
+        LifecycleTask.action == "billing_review",
+        LifecycleTask.status.in_(["pending", "in_progress"]),
+    ).order_by(LifecycleTask.id))
+    for task in tasks:
+        snapshot = task.snapshot or {}
+        if Decimal(snapshot.get("amount") or "0") > 0 and as_shanghai(task.created_at).date() <= as_of:
+            risks.append({"task_id": task.id, "account_id": task.account_id, "user_id": task.user_id,
+                          "subscription_id": snapshot.get("subscription_id")})
+    return risks
 
 
 def generate_alerts(db: Session, actor: User | None, as_of: date | None = None) -> list[dict[str, Any]]:
     trigger_date = as_of or shanghai_today()
     items: list[dict[str, Any]] = []
-    for subscription in _subscriptions(db):
+    for subscription in _subscriptions(db, trigger_date):
         days = (subscription.next_renewal_date - trigger_date).days
         if 0 <= days <= 30:
-            for threshold in (30, 14, 3):
+            for threshold in (3, 14, 30):
                 if days <= threshold:
                     scheduled_date = subscription.next_renewal_date - timedelta(days=threshold)
                     _add_notification(db, actor, items, f"renewal_{threshold}_day", "subscription", subscription.id, scheduled_date, _recipients(db, subscription.account))
+                    break
     for subscription_id in idle_subscription_ids(db, trigger_date):
         subscription = db.get(Subscription, subscription_id)
         _add_notification(db, actor, items, "idle_subscription", "subscription", subscription_id, trigger_date, _recipients(db, subscription.account))
@@ -173,6 +213,10 @@ def generate_alerts(db: Session, actor: User | None, as_of: date | None = None) 
             _add_notification(db, actor, items, "duplicate_purchase_candidate", "subscription", subscription_id, trigger_date, _recipients(db, subscription.account if subscription else None))
     for risk in offboarding_risks(db, trigger_date):
         account = db.get(Account, risk["account_id"])
+        if "task_id" in risk:
+            _add_notification(db, actor, items, "offboarding_billing_review", "lifecycle_task", risk["task_id"],
+                              trigger_date, _recipients(db, account))
+            continue
         _add_notification(db, actor, items, "employee_offboarding_risk", "account_assignment", risk["assignment_id"], trigger_date, _recipients(db, account, risk["user_id"]))
     db.commit()
     return items
@@ -210,5 +254,15 @@ def dashboard_data(db: Session, as_of: date | None = None) -> dict[str, Any]:
 def list_notifications(db: Session, user: User) -> list[Notification]:
     statement = select(Notification).order_by(Notification.id)
     if user.role != UserRole.ADMIN:
-        statement = statement.where(Notification.target_user_id == user.id)
+        today = shanghai_today()
+        visible_accounts = select(Account.id).join(AccountAssignment).where(
+            Account.status == AccountStatus.ACTIVE, Account.archived_at.is_(None),
+            AccountAssignment.user_id == user.id, AccountAssignment.status == AssignmentStatus.ACTIVE,
+            AccountAssignment.start_date <= today,
+            or_(AccountAssignment.end_date.is_(None), AccountAssignment.end_date >= today))
+        visible_subscriptions = select(Subscription.id).where(Subscription.account_id.in_(visible_accounts))
+        statement = statement.where(Notification.target_user_id == user.id, or_(
+            and_(Notification.entity_type == "account", Notification.entity_id.in_(visible_accounts)),
+            and_(Notification.entity_type == "subscription", Notification.entity_id.in_(visible_subscriptions)),
+        ))
     return list(db.scalars(statement).all())

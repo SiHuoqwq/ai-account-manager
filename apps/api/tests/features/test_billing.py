@@ -1,9 +1,12 @@
+from datetime import date
 from decimal import Decimal
 
 from fastapi.testclient import TestClient
 
 from app.features.billing.calculation import calculate_monthly_cost, convert_to_cny
 from app.auth.service import add_user
+from app.db.session import SessionLocal
+from app.models import AccountAssignment
 from app.main import app
 
 
@@ -98,3 +101,33 @@ def test_cost_report_preserves_original_amount_and_exposes_allocation_semantics(
     assert report["registered_monthly_payments_cny"] == "8640.00"
     assert report["registered_payments"][-1]["amount_cny"] is None
     assert report["items"][-1]["monthly_cny_cost"] is None
+
+
+def test_payment_month_fx_rounding_and_shared_cent_reconciliation():
+    client = logged_in()
+    tool = client.post("/api/tools", json={"name": "FX", "vendor": "Vendor"}).json()
+    account = client.post("/api/accounts", json={"tool_id": tool["id"], "registered_name": "Shared", "identifier": "shared", "owner_user_id": 1}).json()
+    for user_id in (1, 2):
+        assert client.post("/api/assignments", json={"account_id": account["id"], "user_id": user_id, "start_date": "2026-01-01"}).status_code == 201
+    plan = {"account_id": account["id"], "plan_name": "Annual", "billing_cycle": "annual", "amount": "10.01", "currency": "USD", "exchange_rate": "7", "exchange_rate_date": "2026-10-01", "start_date": "2026-10-01", "next_renewal_date": "2027-10-01"}
+    sub = client.post("/api/subscriptions", json=plan).json()
+    assert client.post("/api/subscriptions", json={**plan, "start_date": "2027-01-01"}).status_code == 201
+    paid = client.post(f"/api/subscriptions/{sub['id']}/renewals", json={"renewed_at": "2026-11-01T00:01:00+08:00", "amount": "10.01", "currency": "USD", "next_renewal_date": "2027-11-01"})
+    assert paid.status_code == 201
+    october = client.get("/api/billing/cost-report?as_of=2026-10-31").json()
+    assert october["registered_monthly_payments_cny"] == "0.00"
+    november = client.get("/api/billing/cost-report?as_of=2026-11-01").json()
+    assert november["total_monthly_cny_cost"] == "5.84"
+    assert november["registered_monthly_payments_cny"] == "70.07"
+    payment, = november["registered_payments"]
+    assert payment["exchange_rate"] == "7.00000000"
+    assert [a["allocated_cost_cny"] for a in payment["employee_allocations"]] == ["35.04", "35.03"]
+
+    with SessionLocal() as db:
+        assignment = db.query(AccountAssignment).filter_by(user_id=2).one()
+        assignment.status = "ended"
+        assignment.end_date = date(2026, 11, 2)
+        db.commit()
+    later = client.get("/api/billing/cost-report?as_of=2026-11-30").json()
+    assert later["registered_payments"][0]["employee_allocations"] == payment["employee_allocations"]
+    assert len(later["items"][0]["employee_allocations"]) == 1

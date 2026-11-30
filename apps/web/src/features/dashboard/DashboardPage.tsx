@@ -16,7 +16,7 @@ type Dashboard = {
   inactive_subscriptions: Array<{ subscription_id: number }>;
   missing_owners: Array<{ account_id: number; registered_name: string }>;
   duplicate_candidates: Array<{ subscription_ids: number[]; plan_name: string }>;
-  offboarding_risks: Array<{ assignment_id: number; account_id: number; user_id: number }>;
+  offboarding_risks: Array<{ assignment_id?: number; task_id?: number; subscription_id?: number; account_id: number; user_id: number }>;
 };
 
 const cardStyle = { background: "#13232a", border: "1px solid #29434a", borderRadius: 16, padding: 20 };
@@ -25,6 +25,34 @@ export function DashboardPage() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generationStatus, setGenerationStatus] = useState("");
+
+  async function confirmUse(id: number) {
+    try {
+      const response = await fetch(`/api/alerts/subscriptions/${id}/confirm-use`, { method: "POST", credentials: "include" });
+      if (!response.ok) throw new Error();
+      setDashboard(current => current && ({
+        ...current,
+        inactive_subscriptions: current.inactive_subscriptions.filter(item => item.subscription_id !== id),
+      }));
+      setGenerationStatus(`已记录订阅 #${id} 的使用确认`);
+    } catch {
+      setGenerationStatus("使用确认保存失败，请刷新后重试");
+    }
+  }
+
+  async function reviewDuplicate(ids: number[], decision: "duplicate" | "retain") {
+    try {
+      const response = await fetch(`/api/alerts/duplicates/${ids.join("/")}?decision=${decision}`, { method: "POST", credentials: "include" });
+      if (!response.ok) throw new Error();
+      setDashboard(current => current && ({
+        ...current,
+        duplicate_candidates: current.duplicate_candidates.filter(item => item.subscription_ids.join("/") !== ids.join("/")),
+      }));
+      setGenerationStatus("已保存重复购买核实结果");
+    } catch {
+      setGenerationStatus("核实结果保存失败，请刷新后重试");
+    }
+  }
 
   async function generateAlerts() {
     setGenerationStatus("正在生成提醒…");
@@ -76,9 +104,9 @@ export function DashboardPage() {
       {dashboard.missing_exchange_rate_count > 0 && <p role="status">{dashboard.missing_exchange_rate_count} 个订阅缺少汇率，当前总额仅包含已知金额。</p>}
       <section style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 14 }}>
         <Panel title="续费提醒"><List empty="暂无续费提醒">{dashboard.renewal_queue.map((item) => <li key={item.subscription_id}>订阅 #{item.subscription_id}<small>{item.days_until_renewal} 天 · {item.next_renewal_date}</small></li>)}</List></Panel>
-        <Panel title="待核实与无负责人"><List empty="暂无待核实事项">{dashboard.missing_owners.map((item) => <li key={item.account_id}>无负责人 · {item.registered_name}<small>账号 #{item.account_id}</small></li>)}{dashboard.inactive_subscriptions.map((item) => <li key={item.subscription_id}>超过 60 天未确认<small>订阅 #{item.subscription_id}</small></li>)}</List></Panel>
-        <Panel title="疑似重复购买"><List empty="暂无疑似重复购买">{dashboard.duplicate_candidates.map((item, index) => <li key={index}>{item.plan_name}<small>订阅 #{item.subscription_ids.join(" / ")}</small></li>)}</List></Panel>
-        <Panel title="离职风险"><List empty="暂无离职风险">{dashboard.offboarding_risks.map((item) => <li key={item.assignment_id}>账号 #{item.account_id} · 人员 #{item.user_id}</li>)}</List></Panel>
+        <Panel title="待核实与无负责人"><List empty="暂无待核实事项">{dashboard.missing_owners.map((item) => <li key={item.account_id}>无负责人 · {item.registered_name}<small>账号 #{item.account_id}</small></li>)}{dashboard.inactive_subscriptions.map((item) => <li key={item.subscription_id}>超过 60 天未确认<small>订阅 #{item.subscription_id}</small> <button onClick={() => confirmUse(item.subscription_id)}>已核实仍在使用</button></li>)}</List></Panel>
+        <Panel title="疑似重复购买"><List empty="暂无疑似重复购买">{dashboard.duplicate_candidates.map((item, index) => <li key={index}>{item.plan_name}<small>订阅 #{item.subscription_ids.join(" / ")}</small> <button onClick={() => reviewDuplicate(item.subscription_ids, "duplicate")}>确认重复</button> <button onClick={() => reviewDuplicate(item.subscription_ids, "retain")}>保留两项</button></li>)}</List></Panel>
+        <Panel title="离职风险"><List empty="暂无离职风险">{dashboard.offboarding_risks.map((item) => <li key={item.task_id ? `task-${item.task_id}` : `assignment-${item.assignment_id}`}>账号 #{item.account_id} · 人员 #{item.user_id} · {item.task_id ? `订阅 #${item.subscription_id} 待处置（任务 #${item.task_id}）` : "使用关系待回收"}</li>)}</List></Panel>
       </section>
       <p><button onClick={generateAlerts}>生成今日提醒</button> <a href="/notifications" style={{ color: "#8bd3c7" }}>查看通知</a> <span role="status">{generationStatus}</span></p>
     </main>

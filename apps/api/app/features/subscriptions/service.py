@@ -1,7 +1,7 @@
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.db.base import shanghai_now
+from app.db.base import as_shanghai, shanghai_now
 from app.features.accounts.schemas import RenewalCreate, SubscriptionCreate, SubscriptionUpdate
 from app.features.accounts.service import ConflictError, NotFoundError, ServiceError, ValidationError, _account, _audit, list_accounts, visible_account
 from app.models import AccountStatus, Renewal, Subscription, User, UserRole
@@ -89,10 +89,12 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
         raise NotFoundError("Subscription not found")
     if subscription.status != SubscriptionStatus.ACTIVE or subscription.archived_at is not None:
         raise ValidationError("Cannot renew an inactive or archived subscription")
-    if payload.next_renewal_date < payload.renewed_at.date():
+    paid_at = as_shanghai(payload.renewed_at)
+    if payload.next_renewal_date < paid_at.date():
         raise ConflictError("next_renewal_date must be on or after renewed_at")
     before = billing_snapshot(subscription)
     values = payload.model_dump()
+    values["renewed_at"] = paid_at
     if payload.currency.upper() == "CNY":
         values["exchange_rate"] = None
         values["exchange_rate_date"] = None
