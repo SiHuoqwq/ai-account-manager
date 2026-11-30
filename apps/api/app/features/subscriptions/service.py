@@ -35,6 +35,9 @@ def list_subscriptions(db: Session, user: User, account_id: int | None = None) -
 
 def billing_snapshot(subscription: Subscription) -> dict:
     return {
+        "plan_name": subscription.plan_name,
+        "start_date": str(subscription.start_date),
+        "payment_notes": subscription.payment_notes,
         "status": subscription.status.value,
         "amount": format(subscription.amount, ".2f"),
         "currency": subscription.currency,

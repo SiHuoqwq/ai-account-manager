@@ -1,6 +1,7 @@
 from datetime import date
 from typing import Any
 
+from fastapi.encoders import jsonable_encoder
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -192,10 +193,10 @@ def update_tool(db: Session, tool_id: int, payload: ToolUpdate, actor: User) -> 
     values = payload.model_dump(exclude_unset=True)
     if "name" in values and db.scalar(select(Tool).where(Tool.name == values["name"], Tool.id != tool.id)) is not None:
         raise ConflictError("Tool name already exists")
-    before = {"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active}
+    before = jsonable_encoder({key: getattr(tool, key) for key in values})
     for key, value in values.items():
         setattr(tool, key, value)
-    _audit(db, actor, "update", "tool", tool.id, before=before, after={"name": tool.name, "vendor": tool.vendor, "is_active": tool.is_active})
+    _audit(db, actor, "update", "tool", tool.id, before=before, after=jsonable_encoder(values))
     try:
         db.commit()
     except IntegrityError as error:
@@ -227,10 +228,11 @@ def list_people(db: Session) -> list[User]:
 
 def update_person(db: Session, user_id: int, payload: PersonUpdate, actor: User) -> User:
     person = _user(db, user_id)
-    before = {"is_active": person.is_active, "role": person.role.value, "name": person.name}
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True)
+    before = jsonable_encoder({key: getattr(person, key) for key in values})
+    for key, value in values.items():
         setattr(person, key, value)
-    _audit(db, actor, "update", "user", person.id, before=before, after={"is_active": person.is_active, "role": person.role.value, "name": person.name})
+    _audit(db, actor, "update", "user", person.id, before=before, after=jsonable_encoder(values))
     db.commit()
     db.refresh(person)
     return person
@@ -396,10 +398,11 @@ def update_device(db: Session, device_id: int, payload: DeviceUpdate, actor: Use
         raise ValidationError("Cannot update an inactive or archived device")
     if payload.user_id is not None:
         _user(db, payload.user_id)
-    before = {"name": device.name, "status": device.status.value, "user_id": device.user_id}
-    for key, value in payload.model_dump(exclude_unset=True).items():
+    values = payload.model_dump(exclude_unset=True)
+    before = jsonable_encoder({key: getattr(device, key) for key in values})
+    for key, value in values.items():
         setattr(device, key, value)
-    _audit(db, actor, "update", "device", device.id, before=before, after={"name": device.name, "status": device.status.value, "user_id": device.user_id})
+    _audit(db, actor, "update", "device", device.id, before=before, after=jsonable_encoder(values))
     db.commit()
     db.refresh(device)
     return device
