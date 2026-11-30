@@ -3,17 +3,67 @@ import hmac
 import json
 import os
 import secrets
-from dataclasses import dataclass
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import MutableMapping
 
+from sqlalchemy import delete, select
+
+from app.db.base import Base, as_shanghai, shanghai_now
+from app.db.session import SessionLocal, engine
+from app.models import Session as SessionRecord
 from app.models.user import User, UserRole
+
 
 _SESSION_TTL_SECONDS = 60 * 60 * 8
 
 
-@dataclass(frozen=True)
-class Session:
-    email: str
-    expires_at: float
+class _UserCompatibilityStore(MutableMapping[str, User]):
+    """Compatibility mapping for the Task 2 test and bootstrap interfaces."""
+
+    def __init__(self) -> None:
+        self._cache: dict[str, User] = {}
+
+    def __getitem__(self, email: str) -> User:
+        with SessionLocal() as db:
+            user = db.scalar(select(User).where(User.email == email.lower()))
+            if user is None:
+                raise KeyError(email)
+            self._cache[email.lower()] = user
+            return user
+
+    def __setitem__(self, email: str, user: User) -> None:
+        self._cache[email.lower()] = user
+
+    def __delitem__(self, email: str) -> None:
+        with SessionLocal() as db:
+            user = db.scalar(select(User).where(User.email == email.lower()))
+            if user is None:
+                raise KeyError(email)
+            db.delete(user)
+            db.commit()
+        self._cache.pop(email.lower(), None)
+
+    def __iter__(self) -> Iterator[str]:
+        with SessionLocal() as db:
+            yield from (user.email for user in db.scalars(select(User).order_by(User.email)).all())
+
+    def __len__(self) -> int:
+        with SessionLocal() as db:
+            return len(db.scalars(select(User)).all())
+
+    def clear(self) -> None:
+        _ensure_schema()
+        with SessionLocal() as db:
+            db.execute(delete(User))
+            db.commit()
+        self._cache.clear()
+
+
+def _ensure_schema() -> None:
+    import app.models  # noqa: F401
+
+    Base.metadata.create_all(engine)
 
 
 def hash_password(password: str) -> str:
@@ -27,78 +77,113 @@ def verify_password(password: str, encoded: str) -> bool:
         algorithm, iterations, salt_hex, digest_hex = encoded.split("$", 3)
         if algorithm != "pbkdf2_sha256":
             return False
-        candidate = hashlib.pbkdf2_hmac(
-            "sha256", password.encode(), bytes.fromhex(salt_hex), int(iterations)
-        )
+        candidate = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt_hex), int(iterations))
         return hmac.compare_digest(candidate.hex(), digest_hex)
     except (ValueError, TypeError):
         return False
 
 
 def add_user(email: str, password: str, role: str, *, is_active: bool = True) -> User:
-    user_role = UserRole(role)
-    user = User(id=0, email=email.lower(), password_hash=hash_password(password), role=user_role, is_active=is_active)
-    USERS[user.email] = user
-    return user
+    _ensure_schema()
+    normalized_email = email.lower()
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == normalized_email))
+        if user is None:
+            user = User(email=normalized_email, password_hash=hash_password(password), role=UserRole(role), is_active=is_active)
+            db.add(user)
+        else:
+            user.password_hash = hash_password(password)
+            user.role = UserRole(role)
+            user.is_active = is_active
+        db.commit()
+        db.refresh(user)
+        USERS._cache[normalized_email] = user
+        return user
 
 
-def _load_bootstrap_users() -> dict[str, User]:
-    raw_users = os.getenv("AI_MANAGER_BOOTSTRAP_USERS", "")
+def _bootstrap_records() -> list[dict]:
+    raw_users = os.getenv("AI_MANAGER_BOOTSTRAP_USERS") or os.getenv("BOOTSTRAP_USERS") or ""
     if not raw_users:
-        return {}
+        return []
     try:
         records = json.loads(raw_users)
-        if not isinstance(records, list):
-            raise ValueError("bootstrap users must be a JSON list")
-        users: dict[str, User] = {}
-        for record in records:
-            if not isinstance(record, dict):
-                raise ValueError("bootstrap user must be a JSON object")
-            user = User(
-                id=0,
-                email=str(record["email"]).lower(),
-                password_hash=hash_password(str(record["password"])),
-                role=UserRole(str(record["role"])),
-                is_active=bool(record.get("is_active", True)),
-            )
-            users[user.email] = user
-        return users
-    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
-        raise RuntimeError("AI_MANAGER_BOOTSTRAP_USERS must be valid user JSON") from error
+        if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
+            raise ValueError("bootstrap users must be a JSON list of objects")
+        return records
+    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        raise RuntimeError("BOOTSTRAP_USERS must be valid user JSON") from error
 
 
-USERS: dict[str, User] = _load_bootstrap_users()
-SESSIONS: dict[str, Session] = {}
+def _ensure_bootstrap_users() -> None:
+    for record in _bootstrap_records():
+        try:
+            add_user(str(record["email"]), str(record["password"]), str(record["role"]), is_active=bool(record.get("is_active", True)))
+        except (KeyError, TypeError, ValueError) as error:
+            raise RuntimeError("BOOTSTRAP_USERS must contain email, password, and role") from error
+
+
+USERS = _UserCompatibilityStore()
+
+
+class _SessionCompatibilityStore:
+    def __contains__(self, token: object) -> bool:
+        if not isinstance(token, str):
+            return False
+        _ensure_schema()
+        with SessionLocal() as db:
+            session = db.scalar(select(SessionRecord).where(SessionRecord.token_hash == _token_hash(token)))
+            return session is not None and session.revoked_at is None and as_shanghai(session.expires_at) > shanghai_now()
+
+
+SESSIONS = _SessionCompatibilityStore()
 
 
 def authenticate(email: str, password: str) -> User | None:
-    user = USERS.get(email.lower())
-    if user is None or not user.is_active or not verify_password(password, user.password_hash):
-        return None
-    return user
+    _ensure_bootstrap_users()
+    _ensure_schema()
+    normalized_email = email.lower()
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == normalized_email))
+        if user is None or not user.is_active or not verify_password(password, user.password_hash):
+            return None
+        USERS._cache[normalized_email] = user
+        return user
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 def create_session(user: User) -> str:
+    _ensure_schema()
     token = secrets.token_urlsafe(32)
-    import time
-
-    SESSIONS[token] = Session(user.email, time.time() + _SESSION_TTL_SECONDS)
+    now = shanghai_now()
+    with SessionLocal() as db:
+        database_user = db.get(User, user.id)
+        if database_user is None:
+            raise ValueError("cannot create a session for an unknown user")
+        db.add(SessionRecord(user_id=database_user.id, token_hash=_token_hash(token), expires_at=now + timedelta(seconds=_SESSION_TTL_SECONDS), created_at=now, last_seen_at=now))
+        db.commit()
     return token
 
 
 def get_session_user(token: str | None) -> User | None:
     if not token:
         return None
-    session = SESSIONS.get(token)
-    if session is None:
-        return None
-    import time
-
-    if session.expires_at <= time.time():
-        SESSIONS.pop(token, None)
-        return None
-    user = USERS.get(session.email)
-    if user is None or not user.is_active:
-        SESSIONS.pop(token, None)
-        return None
-    return user
+    _ensure_schema()
+    now = shanghai_now()
+    with SessionLocal() as db:
+        session = db.scalar(select(SessionRecord).where(SessionRecord.token_hash == _token_hash(token)))
+        if session is None or session.revoked_at is not None or as_shanghai(session.expires_at) <= now or not session.user.is_active:
+            if session is not None:
+                session.revoked_at = now
+                db.commit()
+            return None
+        cached_user = USERS._cache.get(session.user.email)
+        if cached_user is not None and not cached_user.is_active:
+            session.revoked_at = now
+            db.commit()
+            return None
+        session.last_seen_at = now
+        db.commit()
+        return session.user
