@@ -15,7 +15,7 @@ def create_subscription(db: Session, payload: SubscriptionCreate, actor: User) -
     subscription = Subscription(account=account, **payload.model_dump(exclude={"account_id"}))
     db.add(subscription)
     db.flush()
-    _audit(db, actor, "create", "subscription", subscription.id, after={"account_id": account.id, "amount": str(subscription.amount), "currency": subscription.currency})
+    _audit(db, actor, "create", "subscription", subscription.id, after={"account_id": account.id, **billing_snapshot(subscription)})
     db.commit()
     db.refresh(subscription)
     return subscription
@@ -33,6 +33,18 @@ def list_subscriptions(db: Session, user: User, account_id: int | None = None) -
     return list(db.scalars(statement).all())
 
 
+def billing_snapshot(subscription: Subscription) -> dict:
+    return {
+        "status": subscription.status.value,
+        "amount": format(subscription.amount, ".2f"),
+        "currency": subscription.currency,
+        "billing_cycle": subscription.billing_cycle.value,
+        "exchange_rate": str(subscription.exchange_rate) if subscription.exchange_rate is not None else None,
+        "exchange_rate_date": str(subscription.exchange_rate_date) if subscription.exchange_rate_date else None,
+        "next_renewal_date": str(subscription.next_renewal_date),
+    }
+
+
 def update_subscription(db: Session, subscription_id: int, payload: SubscriptionUpdate, actor: User) -> Subscription:
     subscription = db.get(Subscription, subscription_id)
     if subscription is None:
@@ -44,10 +56,13 @@ def update_subscription(db: Session, subscription_id: int, payload: Subscription
     next_renewal_date = values.get("next_renewal_date", subscription.next_renewal_date)
     if next_renewal_date < start_date:
         raise ConflictError("next_renewal_date must be on or after start_date")
-    before = {"status": subscription.status.value, "amount": str(subscription.amount), "next_renewal_date": str(subscription.next_renewal_date)}
+    before = billing_snapshot(subscription)
+    if values.get("currency", subscription.currency) != subscription.currency:
+        values.setdefault("exchange_rate", None)
+        values.setdefault("exchange_rate_date", None)
     for key, value in values.items():
         setattr(subscription, key, value)
-    _audit(db, actor, "update", "subscription", subscription.id, before=before, after={"status": subscription.status.value, "amount": str(subscription.amount), "next_renewal_date": str(subscription.next_renewal_date)})
+    _audit(db, actor, "update", "subscription", subscription.id, before=before, after=billing_snapshot(subscription))
     db.commit()
     db.refresh(subscription)
     return subscription
@@ -73,15 +88,14 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
         raise ValidationError("Cannot renew an inactive or archived subscription")
     if payload.next_renewal_date < payload.renewed_at.date():
         raise ConflictError("next_renewal_date must be on or after renewed_at")
-    before = {
-        "amount": format(subscription.amount, ".2f"),
-        "currency": subscription.currency,
-        "next_renewal_date": str(subscription.next_renewal_date),
-    }
+    before = billing_snapshot(subscription)
     renewal = Renewal(subscription_id=subscription.id, account_id=subscription.account_id, created_by_user_id=actor.id, **payload.model_dump())
     db.add(renewal)
     subscription.next_renewal_date = payload.next_renewal_date
     subscription.amount = payload.amount
+    if subscription.currency != payload.currency:
+        subscription.exchange_rate = None
+        subscription.exchange_rate_date = None
     subscription.currency = payload.currency
     db.flush()
     _audit(
@@ -91,11 +105,7 @@ def create_renewal(db: Session, subscription_id: int, payload: RenewalCreate, ac
         "subscription",
         subscription.id,
         before=before,
-        after={
-            "amount": format(subscription.amount, ".2f"),
-            "currency": subscription.currency,
-            "next_renewal_date": str(subscription.next_renewal_date),
-        },
+        after=billing_snapshot(subscription),
     )
     _audit(db, actor, "create", "renewal", renewal.id, after={"subscription_id": subscription.id, "amount": str(renewal.amount), "next_renewal_date": str(renewal.next_renewal_date)})
     db.commit()

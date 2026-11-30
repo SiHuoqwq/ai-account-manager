@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.db.base import shanghai_today
+from app.models import Account, AccountAssignment, Subscription
+from app.models.subscription import BillingCycle, SubscriptionStatus
+
+
+_CENT = Decimal("0.01")
+
+
+def _money(value: Decimal) -> Decimal:
+    return Decimal(value).quantize(_CENT, rounding=ROUND_HALF_UP)
+
+
+def calculate_monthly_cost(amount: Decimal, billing_cycle: BillingCycle | str) -> Decimal:
+    cycle = billing_cycle.value if isinstance(billing_cycle, BillingCycle) else billing_cycle
+    divisors = {"monthly": Decimal("1"), "quarterly": Decimal("3"), "annual": Decimal("12")}
+    if cycle not in divisors:
+        raise ValueError(f"Unsupported billing cycle: {cycle}")
+    return _money(Decimal(amount) / divisors[cycle])
+
+
+def convert_to_cny(amount: Decimal, currency: str = "CNY", exchange_rate: Decimal | None = None) -> Decimal:
+    normalized_currency = currency.upper()
+    if normalized_currency == "CNY":
+        return _money(Decimal(amount))
+    if exchange_rate is None or exchange_rate <= 0:
+        raise ValueError(f"An exchange rate is required for {normalized_currency}")
+    return _money(Decimal(amount) * Decimal(exchange_rate))
+
+
+def _active_user_ids(account: Account, as_of: date) -> list[int]:
+    return sorted({
+        assignment.user_id
+        for assignment in account.assignments
+        if assignment.active_on(as_of) and assignment.user.is_active
+        and (assignment.user.left_on is None or assignment.user.left_on > as_of)
+    })
+
+
+def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
+    check_date = as_of or shanghai_today()
+    subscriptions = list(
+        db.scalars(
+            select(Subscription)
+            .where(Subscription.status == SubscriptionStatus.ACTIVE)
+            .where(Subscription.archived_at.is_(None))
+            .options(selectinload(Subscription.account).selectinload(Account.assignments).selectinload(AccountAssignment.user))
+            .order_by(Subscription.id)
+        ).unique().all()
+    )
+    items: list[dict[str, Any]] = []
+    total = Decimal("0.00")
+    allocated_sum = unallocated_sum = Decimal("0.00")
+    missing_rate_count = 0
+    for subscription in subscriptions:
+        monthly_original = calculate_monthly_cost(subscription.amount, subscription.billing_cycle)
+        rate_missing = subscription.currency.upper() != "CNY" and (subscription.exchange_rate is None or subscription.exchange_rate_date is None)
+        monthly_cny = None if rate_missing else convert_to_cny(monthly_original, subscription.currency, subscription.exchange_rate)
+        if monthly_cny is None:
+            missing_rate_count += 1
+        else:
+            total += monthly_cny
+        user_ids = _active_user_ids(subscription.account, check_date)
+        cents, remainder = divmod(int(monthly_cny * 100), len(user_ids)) if user_ids and monthly_cny is not None else (0, 0)
+        employee_allocations = [
+            {"user_id": user_id, "allocated_cost_cny": f"{Decimal(cents + (index < remainder)) / 100:.2f}"}
+            for index, user_id in enumerate(user_ids) if monthly_cny is not None
+        ]
+        allocated_total = monthly_cny if user_ids else Decimal("0.00")
+        unallocated = monthly_cny if not user_ids else Decimal("0.00")
+        if monthly_cny is not None:
+            allocated_sum += allocated_total
+            unallocated_sum += unallocated
+        items.append(
+            {
+                "subscription_id": subscription.id,
+                "account_id": subscription.account_id,
+                "plan_name": subscription.plan_name,
+                "billing_cycle": subscription.billing_cycle.value,
+                "original_amount": f"{Decimal(subscription.amount):.2f}",
+                "original_currency": subscription.currency,
+                "monthly_original_cost": f"{monthly_original:.2f}",
+                "exchange_rate": f"{Decimal(subscription.exchange_rate):.8f}" if subscription.exchange_rate is not None else None,
+                "exchange_rate_date": subscription.exchange_rate_date,
+                "monthly_cny_cost": f"{monthly_cny:.2f}" if monthly_cny is not None else None,
+                "company_total_cny": f"{monthly_cny:.2f}" if monthly_cny is not None else None,
+                "employee_allocations": employee_allocations,
+                "allocated_employee_cost_cny": f"{allocated_total:.2f}" if monthly_cny is not None else None,
+                "unallocated_cost_cny": f"{unallocated:.2f}" if monthly_cny is not None else None,
+            }
+        )
+    return {
+        "as_of": check_date,
+        "reporting_currency": "CNY",
+        "total_monthly_cny_cost": f"{_money(total):.2f}",
+        "allocated_employee_cost_cny": f"{allocated_sum:.2f}",
+        "unallocated_cost_cny": f"{unallocated_sum:.2f}",
+        "missing_exchange_rate_count": missing_rate_count,
+        "items": items,
+    }
