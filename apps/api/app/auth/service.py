@@ -1,9 +1,11 @@
 import hashlib
 import hmac
+import json
+import os
 import secrets
 from dataclasses import dataclass
 
-from app.models.user import User
+from app.models.user import User, UserRole
 
 _SESSION_TTL_SECONDS = 60 * 60 * 8
 
@@ -33,15 +35,39 @@ def verify_password(password: str, encoded: str) -> bool:
         return False
 
 
-def _user(email: str, password: str, role: str) -> User:
-    user = User(id=0, email=email, password_hash=hash_password(password), role=role, is_active=True)
+def add_user(email: str, password: str, role: str, *, is_active: bool = True) -> User:
+    user_role = UserRole(role)
+    user = User(id=0, email=email.lower(), password_hash=hash_password(password), role=user_role, is_active=is_active)
+    USERS[user.email] = user
     return user
 
 
-USERS: dict[str, User] = {
-    "employee@example.com": _user("employee@example.com", "employee-password", "employee"),
-    "admin@example.com": _user("admin@example.com", "admin-password", "admin"),
-}
+def _load_bootstrap_users() -> dict[str, User]:
+    raw_users = os.getenv("AI_MANAGER_BOOTSTRAP_USERS", "")
+    if not raw_users:
+        return {}
+    try:
+        records = json.loads(raw_users)
+        if not isinstance(records, list):
+            raise ValueError("bootstrap users must be a JSON list")
+        users: dict[str, User] = {}
+        for record in records:
+            if not isinstance(record, dict):
+                raise ValueError("bootstrap user must be a JSON object")
+            user = User(
+                id=0,
+                email=str(record["email"]).lower(),
+                password_hash=hash_password(str(record["password"])),
+                role=UserRole(str(record["role"])),
+                is_active=bool(record.get("is_active", True)),
+            )
+            users[user.email] = user
+        return users
+    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as error:
+        raise RuntimeError("AI_MANAGER_BOOTSTRAP_USERS must be valid user JSON") from error
+
+
+USERS: dict[str, User] = _load_bootstrap_users()
 SESSIONS: dict[str, Session] = {}
 
 
@@ -71,4 +97,8 @@ def get_session_user(token: str | None) -> User | None:
     if session.expires_at <= time.time():
         SESSIONS.pop(token, None)
         return None
-    return USERS.get(session.email)
+    user = USERS.get(session.email)
+    if user is None or not user.is_active:
+        SESSIONS.pop(token, None)
+        return None
+    return user

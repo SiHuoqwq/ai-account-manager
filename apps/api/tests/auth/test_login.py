@@ -1,6 +1,13 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.auth.service import USERS, add_user
+
+
+def setup_function() -> None:
+    USERS.clear()
+    add_user("employee@example.com", "employee-password", "employee")
+    add_user("admin@example.com", "admin-password", "admin")
 
 
 def test_successful_login_sets_httponly_session_cookie() -> None:
@@ -26,8 +33,17 @@ def test_invalid_credentials_are_rejected() -> None:
 
 
 def test_password_is_hashed_without_plaintext_storage() -> None:
-    from app.auth.service import USERS
-
     user = USERS["employee@example.com"]
     assert user.password_hash != "employee-password"
     assert "employee-password" not in user.password_hash
+
+
+def test_inactive_user_cannot_use_existing_session() -> None:
+    from app.auth.service import SESSIONS, create_session, get_session_user
+
+    user = USERS["employee@example.com"]
+    token = create_session(user)
+    user.is_active = False
+
+    assert get_session_user(token) is None
+    assert token not in SESSIONS

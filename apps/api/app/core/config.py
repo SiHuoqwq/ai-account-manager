@@ -10,6 +10,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://ai_manager:ai_manager@db:5432/ai_manager"
     timezone: str = "Asia/Shanghai"
     cors_origins: str = "http://localhost:5173"
+    bootstrap_users: str = ""
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

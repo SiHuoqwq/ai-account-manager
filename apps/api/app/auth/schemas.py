@@ -11,3 +11,5 @@ class LoginRequest(BaseModel):
 class UserResponse(BaseModel):
     email: EmailStr
     role: Literal["admin", "employee"]
+
+    model_config = {"from_attributes": True}

@@ -73,3 +73,50 @@ Passed with no whitespace errors.
 - Python tests could not be executed in this environment because Python/pytest were unavailable. Install the API test extra and rerun `pytest apps/api/tests/auth -v` in a Python-enabled environment.
 - Sessions are intentionally in-memory until the database/session persistence task is implemented; restarting the API invalidates sessions and multiple API instances will not share sessions.
 - The cookie uses `secure=False` for local HTTP development. Production configuration should enable Secure cookies when served over HTTPS.
+
+## Review fix report
+
+Addressed all six review findings:
+
+1. `UserResponse` now sets Pydantic v2 `model_config = {"from_attributes": True}` so all auth endpoints can return SQLAlchemy `User` instances safely.
+2. Removed plaintext demo credentials from application source. Users are empty by default and can be supplied at runtime through the `AI_MANAGER_BOOTSTRAP_USERS` JSON environment variable. Test-only fixtures create users with test passwords. No `.env.example` credentials were added.
+3. `get_session_user()` now invalidates and rejects sessions whose user is missing or inactive.
+4. Successful login now calls `navigate("/")` after authentication.
+5. Roles use the `UserRole` enum with only `admin` and `employee`; invalid roles fail during user creation/bootstrap parsing.
+6. Used the supplied Python runtime and installed the API test extra.
+
+### Fix verification
+
+Initial command before installing the test extra:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/auth -v
+```
+
+Result: `No module named pytest`.
+
+Dependency installation:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pip install -e "apps/api[test]"
+```
+
+Result: completed successfully; installed pytest, FastAPI, SQLAlchemy, email-validator, and the project test dependencies.
+
+Focused API tests:
+
+```text
+C:\Users\Administrator\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe -m pytest apps/api/tests/auth -v
+```
+
+Result: 6 passed, 1 dependency deprecation warning from Starlette/httpx.
+
+Web build:
+
+```text
+npm --prefix apps/web run build
+```
+
+Result: TypeScript compilation and Vite production build passed.
+
+Additional check: `git diff --check` passed with no whitespace errors. A source scan confirmed application code contains no demo plaintext passwords; test fixtures are the only location containing test credentials.

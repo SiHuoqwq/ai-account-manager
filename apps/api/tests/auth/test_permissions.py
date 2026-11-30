@@ -1,6 +1,13 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.auth.service import USERS, add_user
+
+
+def setup_function() -> None:
+    USERS.clear()
+    add_user("employee@example.com", "employee-password", "employee")
+    add_user("admin@example.com", "admin-password", "admin")
 
 
 def test_employee_can_access_current_user() -> None:

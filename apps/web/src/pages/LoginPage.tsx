@@ -1,8 +1,10 @@
-import { FormEvent, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useState, type FormEvent } from "react";
 import { useAuth } from "../features/auth/AuthProvider";
 
 export function LoginPage() {
   const { login } = useAuth();
+  const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -10,7 +12,7 @@ export function LoginPage() {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
-    try { await login(email, password); } catch { setError("Email or password is incorrect."); }
+    try { await login(email, password); navigate("/"); } catch { setError("Email or password is incorrect."); }
   }
 
   return (
