@@ -1,0 +1,20 @@
+{
+	admin off
+	persist_config off
+}
+
+:{$WEB_LISTEN_PORT:8080} {
+	@api path /api /api/*
+	handle @api {
+		reverse_proxy {$API_UPSTREAM:api:8000}
+	}
+
+	root * "{$STATIC_ROOT:/srv}"
+	handle /assets/* {
+		file_server
+	}
+	handle {
+		try_files {path} /index.html
+		file_server
+	}
+}
