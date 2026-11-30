@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from datetime import timedelta
 from typing import MutableMapping
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.db.base import as_shanghai, shanghai_now
 from app.db.session import SessionLocal
@@ -159,13 +159,20 @@ def revoke_session(token: str) -> None:
             session.revoked_at = shanghai_now()
 
 
+class StaleCredentialsError(ValueError):
+    """The employee's credentials changed while the login was in progress."""
+
+
 def create_session(user: User) -> str:
     token = secrets.token_urlsafe(32)
     now = shanghai_now()
     with SessionLocal() as db:
-        database_user = db.get(User, user.id)
-        if database_user is None:
-            raise ValueError("cannot create a session for an unknown user")
+        # Serialize issuing a session with changes to the same user's credential.
+        if db.get_bind().dialect.name == "sqlite":
+            db.execute(text("BEGIN IMMEDIATE"))
+        database_user = db.scalar(select(User).where(User.id == user.id).with_for_update())
+        if database_user is None or not database_user.is_active or database_user.password_hash != user.password_hash:
+            raise StaleCredentialsError("Login credentials changed")
         db.add(SessionRecord(user_id=database_user.id, token_hash=_token_hash(token), expires_at=now + timedelta(seconds=_SESSION_TTL_SECONDS), created_at=now, last_seen_at=now))
         db.commit()
     return token

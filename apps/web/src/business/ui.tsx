@@ -9,6 +9,8 @@ export interface Field {
   options?: [string, string][];
   value?: string | number | null;
   min?: string;
+  minLength?: number;
+  maxLength?: number;
   step?: string;
 }
 export type Values = Record<string, string>;
@@ -102,6 +104,8 @@ export function Editor({
                   defaultValue={f.value ?? ""}
                   required={f.required}
                   min={f.min}
+                  minLength={f.minLength}
+                  maxLength={f.maxLength}
                   step={f.step}
                   autoComplete={f.type === "password" ? "new-password" : "off"}
                 />

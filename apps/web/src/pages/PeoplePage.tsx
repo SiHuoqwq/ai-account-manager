@@ -21,6 +21,8 @@ import {
 } from "../business/ui";
 
 export function PeoplePage() {
+  const [passwordTarget, setPasswordTarget] = useState<Person>();
+  const [passwordNotice, setPasswordNotice] = useState("");
   const [query, setQuery] = useState(""),
     [role, setRole] = useState(""),
     [editing, setEditing] = useState<Person | null | undefined>(undefined);
@@ -80,6 +82,7 @@ export function PeoplePage() {
           ＋ 新增员工
         </button>
       </PageHead>
+      {passwordNotice && <p role="status">{passwordNotice}</p>}
       <section className="ledger-card">
         <div className="ledger-section">
           <h2>成员名册</h2>
@@ -132,10 +135,30 @@ export function PeoplePage() {
               .filter((d) => d.user_id === p.id)
               .map((d) => d.name)
               .join("、") || "—",
-            <button onClick={() => setEditing(p)}>编辑</button>,
+            <div className="ledger-actions">
+              <button onClick={() => setEditing(p)}>编辑</button>
+              {p.role === "employee" && <button onClick={() => {
+                setPasswordNotice("");
+                setPasswordTarget(p);
+              }}>设置本系统登录密码</button>}
+            </div>,
           ])}
         />
       </section>
+      {passwordTarget && <Editor
+        title="设置本系统登录密码"
+        description={passwordTarget.email + " 的密码仅用于登录本系统。第三方平台密码由对应平台管理。保存后，该员工已登录的设备需要重新登录。"}
+        fields={[
+          { name: "password", label: "新密码（12–128 个字符）", type: "password", required: true, minLength: 12, maxLength: 128 },
+          { name: "confirmation", label: "确认新密码", type: "password", required: true, minLength: 12, maxLength: 128 },
+        ]}
+        onClose={() => setPasswordTarget(undefined)}
+        onSave={async ({ password, confirmation }) => {
+          if (password !== confirmation) throw new Error("两次输入的密码不一致。");
+          await api("people/" + passwordTarget.id + "/login-password", "PUT", { password });
+          setPasswordNotice("已为 " + passwordTarget.email + " 设置本系统登录密码。");
+        }}
+      />}
       {editing !== undefined && (
         <Editor
           title={editing ? "编辑员工" : "新增员工"}
