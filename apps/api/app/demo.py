@@ -65,6 +65,7 @@ def main() -> None:
             db.flush()
             db.add(Renewal(account=account, subscription=subscription, renewed_at=shanghai_now(),
                 amount=subscription.amount, currency=currency, next_renewal_date=subscription.next_renewal_date,
+                exchange_rate=subscription.exchange_rate, exchange_rate_date=today,
                 created_by=staff[0], notes="虚构演示账单"))
     print("演示管理员 admin@example.com，员工 lin@example.com")
     if "AI_MANAGER_DEMO_PASSWORD" not in os.environ:

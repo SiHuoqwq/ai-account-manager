@@ -17,8 +17,8 @@ def fail(error: service.ServiceError) -> HTTPException:
     return HTTPException(status_code=error.status_code, detail=str(error))
 
 
-def account_response(account) -> AccountResponse:
-    return AccountResponse.model_validate(service.serialize_account(account), from_attributes=True)
+def account_response(account, viewer: User | None = None) -> AccountResponse:
+    return AccountResponse.model_validate(service.serialize_account(account, viewer=viewer))
 
 
 @router.get("/tools", response_model=list[ToolResponse])
@@ -49,7 +49,7 @@ def patch_tool(tool_id: int, payload: ToolUpdate, db: Db, user: User = Depends(r
 
 @router.get("/accounts", response_model=list[AccountResponse])
 def accounts(db: Db, user: User = Depends(require_user), tool_id: int | None = None, status_filter: AccountStatus | None = Query(default=None, alias="status"), owner_user_id: int | None = None, search: str | None = None):
-    return [account_response(account) for account in service.list_accounts(db, user, tool_id, status_filter, owner_user_id, search)]
+    return [account_response(account, user) for account in service.list_accounts(db, user, tool_id, status_filter, owner_user_id, search)]
 
 
 @router.post("/accounts", response_model=AccountResponse, status_code=status.HTTP_201_CREATED)
@@ -63,7 +63,7 @@ def create_account(payload: AccountCreate, db: Db, user: User = Depends(require_
 @router.get("/accounts/{account_id}", response_model=AccountResponse)
 def get_account(account_id: int, db: Db, user: User = Depends(require_user)):
     try:
-        return account_response(service.visible_account(db, account_id, user))
+        return account_response(service.visible_account(db, account_id, user), user)
     except service.ServiceError as error:
         raise fail(error) from error
 
@@ -99,8 +99,10 @@ def create_assignment(payload: AssignmentCreate, db: Db, user: User = Depends(re
 
 @router.get("/assignments", response_model=list[AssignmentResponse])
 def assignments(db: Db, user: User = Depends(require_user), account_id: int | None = None, user_id: int | None = None):
-    statement = service.select_account_assignments(db, user, account_id, user_id)
-    return statement
+    try:
+        return service.select_account_assignments(db, user, account_id, user_id)
+    except service.ServiceError as error:
+        raise fail(error) from error
 
 
 @router.post("/assignments/{assignment_id}/end", response_model=AssignmentResponse)

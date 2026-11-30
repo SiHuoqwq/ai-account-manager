@@ -107,12 +107,21 @@ def account_snapshot(account: Account) -> dict[str, Any]:
     }
 
 
-def serialize_account(account: Account, check_date: date | None = None) -> dict[str, Any]:
+def serialize_account(account: Account, check_date: date | None = None, viewer: User | None = None) -> dict[str, Any]:
     current_date = check_date or shanghai_today()
-    active_users = [assignment.user_id for assignment in account.assignments if _active_assignment(assignment, current_date)]
-    active_devices = [assignment.device_id for assignment in account.device_assignments if _active_device_assignment(assignment, current_date)]
+    employee = viewer if viewer and viewer.role != UserRole.ADMIN else None
+    active_users = [
+        assignment.user_id for assignment in account.assignments
+        if _active_assignment(assignment, current_date) and (employee is None or employee.id == assignment.user_id)
+    ]
+    active_devices = [
+        assignment.device_id for assignment in account.device_assignments
+        if _active_device_assignment(assignment, current_date)
+        and (employee is None or assignment.device.user_id in (None, employee.id))
+    ]
     return {
         **account_snapshot(account),
+        "notes": None if employee else account.notes,
         "name": account.name,
         "shared": account.is_shared,
         "tool_name": account.tool.name,
@@ -331,7 +340,14 @@ def end_assignment(db: Session, assignment_id: int, payload: AssignmentEnd, acto
 def select_account_assignments(db: Session, user: User, account_id: int | None = None, user_id: int | None = None) -> list[AccountAssignment]:
     statement = select(AccountAssignment).order_by(AccountAssignment.id)
     if user.role != UserRole.ADMIN:
-        statement = statement.where(AccountAssignment.user_id == user.id)
+        today = shanghai_today()
+        statement = statement.join(Account).where(
+            AccountAssignment.user_id == user.id,
+            Account.status == AccountStatus.ACTIVE,
+            AccountAssignment.status == AssignmentStatus.ACTIVE,
+            AccountAssignment.start_date <= today,
+            or_(AccountAssignment.end_date.is_(None), AccountAssignment.end_date >= today),
+        )
     elif user_id is not None:
         statement = statement.where(AccountAssignment.user_id == user_id)
     if account_id is not None:
@@ -366,7 +382,9 @@ def list_devices(db: Session, user: User) -> list[Device]:
         device
         for device in devices
         if device.user_id == user.id
-        or any(assignment.account_id in visible_ids and _active_device_assignment(assignment) for assignment in device.assignments)
+        or (device.user_id is None and any(
+            assignment.account_id in visible_ids and _active_device_assignment(assignment) for assignment in device.assignments
+        ))
     ]
 
 
