@@ -1,0 +1,18 @@
+.wf-center { box-sizing: border-box; max-width: 72rem; padding: clamp(1rem,4vw,3rem); margin: auto; font-family: "Microsoft YaHei",system-ui,sans-serif; color: #17352f; background: #f6f9f7; min-height: 85vh; }
+.wf-center h1 { font-size: 2rem; margin: 0 0 1.5rem; }
+.wf-center h2 { font-size: 1.2rem; margin: 1.5rem 0 1rem; }
+.wf-center nav, .wf-center form { display:flex; flex-wrap:wrap; align-items:end; gap: .9rem; }
+.wf-center nav { border-bottom:1px solid #bed1c8; padding-bottom:1rem; }
+.wf-center button { border-radius:.45rem; cursor:pointer; font:inherit; background:#17604f; color:#fff; border:1px solid #17604f; padding:.5rem .85rem; }
+.wf-center nav button[aria-pressed="false"] { color:#225448; background:white; border-color:#bed1c8; }
+.wf-center button:disabled { opacity:.6; }
+.wf-center fieldset { min-width:0; border:0; padding:0; margin:0; }
+.wf-center label { display:grid; gap:.4rem; font-size:.9rem; }
+.wf-center input,.wf-center select,.wf-center textarea { max-width:100%; box-sizing:border-box; font:inherit; color:#17352f; background:#fff; border:1px solid #9fb9ad; border-radius:.35rem; padding:.55rem; }
+.wf-center textarea { min-height:2.6rem; }
+.wf-center form { padding:1rem 0; }
+.wf-card { background:white; border:1px solid #cadbd3; border-radius:.55rem; padding:.9rem 1rem; margin:.6rem 0; overflow-wrap:anywhere; }
+.wf-card summary { cursor:pointer; }
+.wf-card summary span { color:#386459; margin-left:1rem; font-size:.85rem; }
+.wf-card p { color:#405c52; font-size:.9rem; white-space:pre-wrap; }
+.wf-center label.wf-check { display:inline-flex; align-items:center; padding:.35rem .6rem; }

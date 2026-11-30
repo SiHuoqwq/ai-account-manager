@@ -1,7 +1,7 @@
 from datetime import date, datetime
 from enum import StrEnum
 
-from sqlalchemy import Date, DateTime, Enum as SqlEnum, ForeignKey, Integer, String, Text
+from sqlalchemy import Date, DateTime, Enum as SqlEnum, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin
@@ -45,6 +45,30 @@ class LifecycleTask(TimestampMixin, Base):
     processing_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
+    run_id: Mapped[int | None] = mapped_column(ForeignKey("workflow_runs.id"), index=True)
+    action: Mapped[str | None] = mapped_column(String(40))
+    snapshot: Mapped[dict | None] = mapped_column(JSON)
+    resolution: Mapped[str | None] = mapped_column(String(40))
+    recipient_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    completed_by_user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"))
+    external_reference: Mapped[str | None] = mapped_column(String(240))
+
     user: Mapped["User | None"] = relationship("User", foreign_keys=[user_id])
     account: Mapped["Account | None"] = relationship("Account", back_populates="lifecycle_tasks")
     assignee: Mapped["User | None"] = relationship("User", foreign_keys=[assignee_user_id])
+
+
+class WorkflowRun(Base):
+    __tablename__ = "workflow_runs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class OnboardingTemplate(Base):
+    __tablename__ = "onboarding_templates"
+
+    job_title: Mapped[str] = mapped_column(String(120), primary_key=True)
+    tool_ids: Mapped[list[int]] = mapped_column(JSON)
