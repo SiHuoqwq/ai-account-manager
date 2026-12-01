@@ -1,0 +1,15 @@
+.overview { font-variant-numeric: tabular-nums; }
+.overview .ledger-head a { background:#3056b3; color:white; text-decoration:none; border-radius:6px; padding:10px 16px; }
+.overview .person-metrics div:first-child { background:#274b99; border-color:#274b99; }
+.overview .person-metrics div:first-child :is(dt,dd) { color:white; }
+.overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr)); gap:14px; }
+.overview-panel.ledger-card { margin:0; padding:18px 20px; }
+.overview-panel h2 { font-size:17px; margin:0; padding-bottom:12px; border-bottom:1px solid var(--line); }
+.overview-panel ul { padding:0; margin:6px 0 0; list-style:none; }
+.overview-panel li { padding:6px 0; font-size:14px; }
+.overview-panel small { display:block; color:var(--muted); }
+.overview > p { font-size:14px; color:var(--muted); }
+.cost-label { display:flex; justify-content:space-between; gap:12px; }
+.overview meter { width:100%; height:10px; }
+.overview meter::-webkit-meter-bar { background:#edf1fa; border:0; }
+.overview meter::-webkit-meter-optimum-value { background:#5376c8; }

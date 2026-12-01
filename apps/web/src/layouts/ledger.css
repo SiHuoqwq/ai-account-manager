@@ -7,13 +7,13 @@
     "Microsoft YaHei UI",
     "PingFang SC",
     sans-serif;
-  color: #203435;
-  background: #f2f5f3;
-  --ink: #163a39;
-  --muted: #5a6e6d;
-  --line: #dae3df;
-  --deep: #10282b;
-  --mint: #9de2ce;
+  color: #222f46;
+  background: #f4f6fa;
+  --ink: #182840;
+  --muted: #59697f;
+  --line: #dce2ed;
+  --deep: #243e72;
+  --accent: #3e60ba;
 }
 body {
   margin: 0;
@@ -41,8 +41,9 @@ button:disabled {
   min-height: 100vh;
 }
 .ledger-shell > aside {
-  background: var(--deep);
-  color: white;
+  background: #fff;
+  color: var(--ink);
+  border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   padding: 26px 16px 18px;
@@ -57,21 +58,21 @@ button:disabled {
   align-items: center;
   letter-spacing: 0.04em;
   font-size: 19px;
-  color: #ecfff8;
+  color: #182840;
 }
 .ledger-brand i {
   display: grid;
   place-items: center;
   font: italic 900 26px/1 Georgia;
-  color: var(--deep);
-  background: var(--mint);
+  color: white;
+  background: var(--accent);
   width: 36px;
   height: 36px;
   border-radius: 9px 2px 9px 2px;
 }
 .ledger-shell > aside .ledger-brand {
   padding: 0 8px 23px;
-  border-bottom: 1px solid #ffffff26;
+  border-bottom: 1px solid #e0e6f0;
 }
 .ledger-shell > aside nav section {
   margin-top: 26px;
@@ -79,11 +80,11 @@ button:disabled {
 .ledger-shell > aside nav h2 {
   font-size: 11px;
   letter-spacing: 0.14em;
-  color: #a1bbb7;
+  color: #64748b;
   margin: 0 12px 8px;
 }
 .ledger-shell > aside nav a {
-  color: #cddcd7;
+  color: #41516a;
   display: flex;
   gap: 13px;
   align-items: center;
@@ -100,11 +101,11 @@ button:disabled {
   text-align: center;
 }
 .ledger-shell > aside nav a:hover {
-  background: #ffffff0d;
+  background: #f2f5fb;
 }
 .ledger-shell > aside nav a.active {
-  background: #ceeede;
-  color: #163932;
+  background: #e7eeff;
+  color: #2447a1;
   font-weight: 700;
 }
 .ledger-user {
@@ -115,8 +116,8 @@ button:disabled {
   padding-top: 24px;
 }
 .ledger-avatar {
-  border: 1px solid #517074;
-  color: var(--mint);
+  border: 1px solid #c5d3ed;
+  color: var(--accent);
   padding: 6px 9px;
   border-radius: 50%;
 }
@@ -130,7 +131,7 @@ button:disabled {
 }
 .ledger-user small {
   font-size: 11px;
-  color: #b4cac4;
+  color: #56657c;
 }
 .ledger-body {
   min-width: 0;
@@ -221,7 +222,7 @@ button:disabled {
 }
 .ledger-toolbar {
   padding: 14px 20px;
-  background: #fbfcfa;
+  background: #fafbfe;
 }
 .ledger-toolbar label {
   font-size: 12px;
@@ -236,7 +237,7 @@ button:disabled {
 .ledger-login :is(button, input) {
   color: var(--ink);
   background: #fff;
-  border: 1px solid #c9d5d1;
+  border: 1px solid #c6cfdd;
   border-radius: 6px;
   padding: 8px 12px;
   font-size: 14px;
@@ -244,13 +245,13 @@ button:disabled {
 }
 .ledger-page button:hover,
 .ledger-dialog button:hover {
-  border-color: #72968d;
+  border-color: #708cbd;
 }
 .ledger-page .ledger-primary,
 .ledger-entry .ledger-primary,
 .ledger-dialog .ledger-primary {
-  background: #18544a;
-  border-color: #18544a;
+  background: #3056b3;
+  border-color: #3056b3;
   color: white;
   font-weight: 650;
 }
@@ -264,8 +265,8 @@ button:disabled {
   text-align: left;
 }
 .ledger-table th {
-  background: #ecf2ef;
-  color: #4c6360;
+  background: #eef2f9;
+  color: #445773;
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -273,13 +274,13 @@ button:disabled {
 .ledger-table th,
 .ledger-table td {
   padding: 12px 16px;
-  border-bottom: 1px solid #e8eeeb;
+  border-bottom: 1px solid #e4e9f1;
 }
 .ledger-table tr:last-child td {
   border: 0;
 }
 .ledger-table tr:hover td {
-  background: #fafcf9;
+  background: #f4f7fc;
 }
 .ledger-table td {
   overflow-wrap: anywhere;
@@ -294,7 +295,7 @@ button:disabled {
   font-size: 12px;
 }
 .ledger-page a {
-  color: #1d6856;
+  color: #3157ad;
   text-underline-offset: 3px;
 }
 .ledger-page .ledger-identity {
@@ -314,8 +315,8 @@ button:disabled {
   font-size: 12px;
 }
 .ledger-badge.active {
-  background: #def3e8;
-  color: #176444;
+  background: #e6edf9;
+  color: #375789;
 }
 .ledger-empty {
   padding: 36px;
@@ -341,8 +342,8 @@ button:disabled {
   border-bottom: 3px solid transparent;
 }
 .ledger-tabs button[aria-pressed="true"] {
-  color: #17644d;
-  border-color: #268064;
+  color: #23499e;
+  border-color: #4267bf;
   font-weight: bold;
 }
 .ledger-facts,
@@ -429,7 +430,7 @@ button:disabled {
   overflow: hidden;
 }
 .ledger-login-caption {
-  color: #bdded3;
+  color: #dae4ff;
   letter-spacing: 0.2em;
 }
 .ledger-orbit {
@@ -444,7 +445,7 @@ button:disabled {
 .ledger-orbit i {
   position: absolute;
   inset: 12%;
-  border: 1px solid #a6dfc7a6;
+  border: 1px solid #b9cafa99;
   border-radius: 50%;
   transform: rotate(-38deg) scaleX(0.48);
 }
@@ -456,8 +457,8 @@ button:disabled {
 }
 .ledger-orbit b {
   font: italic bold clamp(50px, 6vw, 100px) Georgia;
-  color: #ceefdf;
-  text-shadow: 0 5px 15px #10282b;
+  color: #edf1ff;
+  text-shadow: 0 5px 15px #243e72;
 }
 .ledger-entry {
   display: grid;
@@ -539,3 +540,8 @@ button:disabled {
     grid-column: auto;
   }
 }
+
+.ledger-login-art .ledger-brand { color: #fff; }
+.ledger-table th, .ledger-table td, .person-metrics dd { font-variant-numeric: tabular-nums; }
+.ledger-shell > aside nav a.active { box-shadow: inset 3px 0 var(--accent); }
+.ledger-top { background: #fcfdff; }

@@ -1,13 +1,13 @@
 .person-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; margin:0 0 20px; }
-.person-metrics div { background:#fff; border:1px solid #d5e1dc; border-radius:8px; padding:16px 20px; }
-.person-metrics dt,.person-account p { color:#506960; font-size:14px; }
-.person-metrics dd { margin:6px 0 0; font-size:clamp(21px,2.2vw,32px); font-weight:700; color:#174f46; }
+.person-metrics div { background:#fff; border:1px solid #d7dfec; border-radius:8px; padding:16px 20px; }
+.person-metrics dt,.person-account p { color:#536680; font-size:14px; }
+.person-metrics dd { margin:6px 0 0; font-size:clamp(21px,2.2vw,32px); font-weight:700; color:#243f77; }
 .person-overview .ledger-card { margin-bottom:16px; }
 .person-account,.person-empty,.person-history summary { padding:18px 22px; }
-.person-account + .person-account { border-top:1px solid #d5e1dc; }
+.person-account + .person-account { border-top:1px solid #d7dfec; }
 .person-account header { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
 .person-account header strong { font-size:19px; }
-.person-account header span { color:#43665c; font-size:13px; margin-left:12px; }
+.person-account header span { color:#536680; font-size:13px; margin-left:12px; }
 .person-account > b { overflow-wrap:anywhere; }
 .person-device { margin-right:.7em; }
 .person-history summary { cursor:pointer; font-weight:600; }
