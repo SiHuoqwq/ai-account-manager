@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AuditLogPage from "./AuditLogPage";
+import "./export.css";
 import { confirmation, localTime, settingsRequest, settingsUrl } from "./api";
 
 const scopes = ["工具", "员工", "账号", "套餐", "设备", "员工绑定", "设备绑定"];
@@ -76,8 +77,16 @@ function TransferPanel() {
       {message && <p role="status" className="ledger-toolbar">{message}</p>}
     </section>
     <section className="ledger-card"><header className="ledger-section"><h2>导出 Excel</h2></header>
-      <div className="ledger-toolbar"><label>工作表范围 <select value={scope} onChange={e => setScope(e.target.value)}>
-        <option value="">全部工作表</option>{scopes.map(s => <option key={s}>{s}</option>)}</select></label>
+      <div className="sheet-export">
+        <fieldset><legend>工作表范围</legend>
+          <div className="sheet-options">{["", ...scopes].map(sheet =>
+            <label key={sheet}>
+              <input type="radio" name="export-scope" value={sheet} checked={scope === sheet}
+                onChange={() => setScope(sheet)} />
+              <span>{sheet || "全部工作表"}</span>
+            </label>
+          )}</div>
+        </fieldset>
         <a href={settingsUrl + "/export?scope=" + encodeURIComponent(scope)} download="账号数据.xlsx">下载工作簿</a>
       </div>
     </section>
