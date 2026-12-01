@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../features/auth/AuthProvider";
 import {
   api,
@@ -24,8 +24,9 @@ import {
 const types = ["laptop", "desktop", "tablet", "phone", "other"];
 export function DevicesPage() {
   const admin = useAuth().user?.role === "admin";
+  const [params] = useSearchParams();
   const [editing, setEditing] = useState<Device | null | undefined>(),
-    [query, setQuery] = useState(""),
+    [query, setQuery] = useState(params.get("q") || ""),
     [kind, setKind] = useState("");
   const { data, error, reload } = useResource("devices" + admin, () =>
     Promise.all([

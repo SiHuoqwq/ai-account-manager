@@ -1,5 +1,5 @@
 import { Children, useEffect, useState } from "react";
-import { useAuth } from "../auth/AuthProvider";
+export { NotificationsPage } from "./NotificationsPage";
 
 type Dashboard = {
   account_count: number;
@@ -113,22 +113,6 @@ export function DashboardPage() {
   );
 }
 
-export function NotificationsPage() {
-  const { user } = useAuth();
-  const [notifications, setNotifications] = useState<Array<{ id: number; notification_type: string; entity_type: string; entity_id: number; trigger_date: string; status: string }> | null>(null);
-  const [error, setError] = useState(false);
-  useEffect(() => {
-    fetch("/api/notifications", { credentials: "include" })
-      .then((response) => { if (!response.ok) throw new Error(); return response.json(); })
-      .then(setNotifications).catch(() => setError(true));
-  }, []);
-  return <main style={{ padding: "48px 6vw", minHeight: "100vh", background: "#0b1518", color: "#e4f1f2" }}>
-    {user?.role === "admin" && <a href="/" style={{ color: "#8bd3c7" }}>← 管理首页</a>}
-    <h1>通知中心</h1>
-    {error ? <p role="alert">无法加载通知</p> : notifications === null ? <p>正在加载…</p> : <List empty="暂无通知">{notifications.map((item) => <li key={item.id}>{item.notification_type.replace(/_/g, " ")} · {item.entity_type} #{item.entity_id} · {item.trigger_date} · {item.status}</li>)}</List>}
-  </main>;
-}
-
 function Panel({ title, children }: { title: string; children: React.ReactNode }) {
   return <section style={cardStyle}><h2 style={{ fontSize: 14, margin: 0, color: "#8bd3c7", letterSpacing: "0.08em", textTransform: "uppercase" }}>{title}</h2>{children}</section>;
 }
@@ -137,3 +121,4 @@ function List({ empty, children }: { empty: string; children: React.ReactNode })
   const items = Children.toArray(children);
   return <ul style={{ padding: 0, margin: "18px 0 0", listStyle: "none", color: "#d4e2e4" }}>{items.length ? items : <li style={{ color: "#8da8ae" }}>{empty}</li>}</ul>;
 }
+

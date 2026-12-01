@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import require_admin, require_user
 from app.db.session import get_db
 from app.features.people.passwords import router as passwords_router
+from app.features.people.overview import person_overview
 from app.features.accounts import service
 from app.features.accounts.schemas import PersonCreate, PersonResponse, PersonUpdate
 from app.features.workflows.schemas import Start
@@ -15,6 +16,22 @@ from app.models import User
 router = APIRouter(prefix="/api/people", tags=["people"])
 router.include_router(passwords_router)
 Db = Annotated[Session, Depends(get_db)]
+
+
+@router.get("/{person_key}/overview")
+def overview(person_key: str, db: Db, user: User = Depends(require_user)):
+    if person_key == "me":
+        person_id = user.id
+    elif person_key.isascii() and person_key.isdecimal() and len(person_key) <= 18:
+        person_id = int(person_key)
+    else:
+        raise HTTPException(404, "人员不存在")
+    if user.role != "admin" and person_id != user.id:
+        raise HTTPException(403, "只能查看自己的详情")
+    person = db.get(User, person_id)
+    if person is None:
+        raise HTTPException(404, "人员不存在")
+    return person_overview(db, person, user.role == "admin")
 
 @router.get("", response_model=list[PersonResponse])
 def people(db: Db, user: User = Depends(require_user)):

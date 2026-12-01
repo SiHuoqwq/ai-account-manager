@@ -12,6 +12,7 @@ import { HealthPage } from "../pages/HealthPage";
 import { AccountsPage } from "../pages/AccountsPage";
 import { AccountDetailPage } from "../pages/AccountDetailPage";
 import { PeoplePage } from "../pages/PeoplePage";
+import { PersonDetailPage } from "../pages/PersonDetailPage";
 import { DevicesPage } from "../pages/DevicesPage";
 
 import ImportExportPage from "../features/settings/ImportExportPage";
@@ -56,6 +57,7 @@ export const router = createBrowserRouter([
       { path: "accounts", element: <AccountsPage /> },
       { path: "accounts/:id", element: <AccountDetailPage /> },
       { path: "devices", element: <DevicesPage /> },
+      { path: "people/:personKey", element: <PersonDetailPage /> },
       { path: "tasks", element: <TaskCenterPage /> },
       {
         path: "settings",

@@ -122,20 +122,13 @@ export function PeoplePage() {
             </>,
             labels[p.role],
             p.is_active ? "在职" : "已停用",
-            <>
-              {accounts
-                .filter((a) => a.active_user_ids.includes(p.id))
-                .map((a) => (
-                  <div key={a.id}>
-                    <Link to={"/accounts/" + a.id}>{a.registered_name}</Link>
-                  </div>
-                ))}
-            </>,
+            <Link to={"/people/" + p.id}>{accounts.filter((a) => a.status === "active" && a.active_user_ids.includes(p.id)).length} 个账号</Link>,
             devices
               .filter((d) => d.user_id === p.id)
               .map((d) => d.name)
               .join("、") || "—",
             <div className="ledger-actions">
+              <Link to={"/people/" + p.id}>详情</Link>
               <button onClick={() => setEditing(p)}>编辑</button>
               {p.role === "employee" && <button onClick={() => {
                 setPasswordNotice("");

@@ -50,15 +50,15 @@ export function AppLayout() {
       .filter(
         ([path]) =>
           admin ||
-          ["/notifications", "/tasks", "/accounts", "/devices"].includes(path),
+          ["/notifications", "/tasks", "/accounts", "/devices", "/people"].includes(path),
       )
       .map(([path, label, icon]) => [
-        path,
+        !admin && path === "/people" ? "/people/me" : path,
         !admin && path === "/accounts"
           ? "我的账号"
           : !admin && path === "/devices"
             ? "我的设备"
-            : label,
+            : !admin && path === "/people" ? "我的详情" : label,
         icon,
       ]),
   }));

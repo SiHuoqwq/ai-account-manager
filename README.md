@@ -8,7 +8,11 @@
 
 ### 开始使用
 
-- **在 Windows 上体验**，按下方 Windows demo with SQLite 的两个 PowerShell 命令块启动后端和前端。首次初始化会在本机终端显示随机演示密码。分别用管理员 `admin@example.com` 和员工 `lin@example.com` 登录，即可体验两个角色。
+**[下载 Windows 64 位离线包（约 23 MB）](https://github.com/SiHuoqwq/ai-account-manager/raw/refs/heads/main/downloads/ai-account-manager-windows-x64.zip)**。完整解压后双击 `启动账号管理.cmd`，浏览器会自动打开。首次启动会建立含 4 位成员、5 个账号、3 台设备和 5 项订阅的本地演示台账。用 `data/首次登录.txt` 中的账号密码登录，即可查看人员详情、共享账号费用分摊和中文提醒。
+
+也可以让有本机终端权限的 AI 在解压目录运行 `启动账号管理.cmd --no-browser`，检查 `/api/health` 并返回本地网址。完整步骤见包内《启动说明.txt》。
+
+- **从源码运行 Windows 演示**，按下方 Windows demo with SQLite 的两个 PowerShell 命令块启动后端和前端。首次初始化会在本机终端显示随机演示密码。分别用管理员 `admin@example.com` 和员工 `lin@example.com` 登录，即可体验两个角色。
 - **在公司内网部署**，使用下方 Docker Compose 步骤。PostgreSQL 保存公司台账，后台服务每小时生成提醒。管理员通过终端初始化，再到「人员管理」添加成员。
 - **核对费用**，先在「账号台账」登记套餐和原币，再到「费用报表」看人民币月均预算。付款后登记续费，报表会另列付款月实付。历史外币付款缺少汇率时单独提示。
 - **办理离职**，在「任务中心」选择员工并发起离职，按账号处理回收、设备退出、共享改密和订阅移交。管理员在对应 AI 平台操作后回填处理结果。

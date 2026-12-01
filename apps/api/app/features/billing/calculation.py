@@ -119,6 +119,9 @@ def build_cost_report(db: Session, as_of: date | None = None) -> dict[str, Any]:
         items.append(
             {
                 "subscription_id": subscription.id,
+                "tool_name": tool.name,
+                "account_identifier": subscription.account.identifier,
+                "participant_ids": user_ids,
                 "account_id": subscription.account_id,
                 "plan_name": subscription.plan_name,
                 "billing_cycle": subscription.billing_cycle.value,
