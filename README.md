@@ -2,7 +2,7 @@
 
 供约 20 人团队使用的内部 Web 应用。管理员可以从一个账号查到使用人、登录设备、套餐、续费和交接记录，也可以从员工反查其名下的账号。员工登录后可以查看自己的账号、确认使用情况和提交申请。
 
-[三格项目说明](docs/项目提交.md) · [演示录屏](docs/demo/演示.mp4) · [原始需求与增强理由](docs/process/requirements-review.md)
+[三格项目说明](docs/项目提交.md) · [演示录屏](docs/demo/演示.mp4) · [完整界面截图](docs/demo/README.md) · [原始需求与增强理由](docs/process/requirements-review.md)
 
 ![浅蓝主题的管理员工作总览](docs/demo/管理首页.png)
 
