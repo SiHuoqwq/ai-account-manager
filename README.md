@@ -4,7 +4,7 @@
 
 [三格项目说明](docs/项目提交.md) · [演示录屏](docs/demo/演示.mp4) · [原始需求与增强理由](docs/process/requirements-review.md)
 
-![管理员查看费用、账号与风险](docs/demo/管理首页.png)
+![浅蓝主题的管理员工作总览](docs/demo/管理首页.png)
 
 ### 开始使用
 
@@ -108,3 +108,4 @@ From the repository root, using the same project-local virtual environment:
 .\.venv\Scripts\python.exe -m pip install "./apps/api[test]"
 .\.venv\Scripts\python.exe -m pytest apps/api/tests
 ```
+
